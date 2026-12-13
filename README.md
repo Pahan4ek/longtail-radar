@@ -32,7 +32,18 @@ TODO: dashboard link · demo video link
 ## Setup
     cp .env.example .env   # put your own keys in .env, never commit it
     python3 -m unittest discover -s tests -t .
-    python3 -m radar.scan 2
+    python3 -m radar.scan 2          # one-off scan, prints the top 10
+
+Run 24/7 (systemd, needs sudo):
+
+    bash deploy/install.sh           # scan loop + dashboard on 127.0.0.1:8090
+    journalctl -u longtail-radar -f
+
+Telegram alerts: create a bot with @BotFather, put TELEGRAM_BOT_TOKEN in .env, send /start to the bot,
+run `python3 -m radar.tg` to get your chat id, put it in TELEGRAM_CHAT_ID, restart the service.
+
+API budget: the loop checks each new pool once, rechecks hourly while it is under 2h old, and stops at
+DAILY_CALL_BUDGET calls per day (default 1000). Pure Python standard library, no dependencies.
 
 ## Attribution
 Data provided by CoinGecko (https://www.coingecko.com), shown on every screen that uses it, per the CoinGecko attribution guide.

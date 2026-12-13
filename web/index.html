@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Long Tail Launch Radar</title>
+<style>
+:root{--bg:#f4f2fb;--card:#fff;--ink:#1d1830;--mut:#6b6585;--line:#e4e0f2;--acc:#6d4aff;--hi:#e5484d;--mid:#f5a524;--lo:#30a46c}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+header{padding:20px 24px 8px;display:flex;flex-wrap:wrap;gap:12px;align-items:baseline;justify-content:space-between}
+h1{margin:0;font-size:20px;letter-spacing:-.01em}h1 span{color:var(--acc)}
+.meta{color:var(--mut);font-size:13px}
+.bar{padding:0 24px 12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.bar input{padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;min-width:220px}
+.bar label{color:var(--mut);font-size:13px;display:flex;gap:6px;align-items:center}
+main{padding:0 24px 24px}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th{font-weight:600;font-size:12px;color:var(--mut);text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);background:#faf9fe}
+td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+tr.row{cursor:pointer}tr.row:hover td{background:#faf8ff}
+.score{display:inline-block;min-width:44px;text-align:center;font-weight:700;border-radius:8px;padding:3px 6px;color:#fff}
+.na{background:#b9b4cc}.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.reasons{margin:0;padding-left:16px;color:#3b3552}.reasons li{margin:1px 0}
+.name{font-weight:600}.sub{color:var(--mut);font-size:12px}
+a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline}
+.detail td{background:#fbfaff}.wallets{display:flex;flex-wrap:wrap;gap:6px}
+.wallets a{font-family:ui-monospace,monospace;font-size:12px;background:#f0ecff;padding:2px 6px;border-radius:6px}
+footer{padding:0 24px 28px;color:var(--mut);font-size:12px}
+.empty{padding:40px;text-align:center;color:var(--mut)}
+@media(max-width:760px){.hide-s{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Long Tail <span>Launch Radar</span></h1>
+  <div class="meta" id="meta">loading…</div>
+</header>
+<div class="bar">
+  <input id="q" placeholder="Filter by name or address">
+  <label><input type="checkbox" id="onlyScored" checked> hide unscored</label>
+  <label><input type="checkbox" id="onlyHigh"> only alerts</label>
+</div>
+<main><table>
+  <thead><tr><th>Risk</th><th>Pool</th><th class="hide-s">Age</th><th class="num hide-s">Liquidity</th><th class="num">Buyers / trades</th><th>Why</th><th class="hide-s">Price, 6h</th></tr></thead>
+  <tbody id="rows"><tr><td colspan="7" class="empty">loading…</td></tr></tbody>
+</table></main>
+<footer>
+  Risk score 0–100: how much a launch looks coordinated (first buyers' share, same-block buys, early dumping, repeat snipers), scaled down when data is thin. Heuristic, not financial advice.<br>
+  <b>Data provided by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko</a></b> · onchain pools and trades via the CoinGecko API.
+</footer>
+<script>
+let DATA=null, ALERT=60, open=new Set();
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const color=s=>s==null?"na":"";
+const bg=s=>s==null?"":s>=ALERT?"var(--hi)":s>=35?"var(--mid)":"var(--lo)";
+const usd=v=>{v=+v||0;return v>=1e6?"$"+(v/1e6).toFixed(1)+"M":v>=1e3?"$"+(v/1e3).toFixed(1)+"k":"$"+v.toFixed(0)};
+function age(iso){const m=(Date.now()-Date.parse(iso))/6e4;return m<60?Math.round(m)+"m":(m/60).toFixed(1)+"h"}
+function spark(o){
+  if(!o||o.length<2)return'<span class="sub">–</span>';
+  const pts=o.slice().sort((a,b)=>a[0]-b[0]).map(r=>+r[4]);const mn=Math.min(...pts),mx=Math.max(...pts),w=110,h=28;
+  const d=pts.map((p,i)=>`${(i/(pts.length-1)*w).toFixed(1)},${(h-2-(mx>mn?(p-mn)/(mx-mn):.5)*(h-4)).toFixed(1)}`).join(" ");
+  const up=pts.at(-1)>=pts[0];
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><polyline fill="none" stroke="${up?"#30a46c":"#e5484d"}" stroke-width="1.6" points="${d}"/></svg>`;
+}
+function render(){
+  if(!DATA)return;
+  const q=$("#q").value.trim().toLowerCase();
+  let rows=DATA.pools.filter(p=>(!q||(p.name+p.pool).toLowerCase().includes(q))&&(!$("#onlyScored").checked||p.score!=null)&&(!$("#onlyHigh").checked||(p.score??0)>=ALERT));
+  if(!rows.length){$("#rows").innerHTML='<tr><td colspan="7" class="empty">No pools match.</td></tr>';return}
+  $("#rows").innerHTML=rows.map(p=>{
+    const m=p.metrics||{};const sc=p.score==null?"n/a":p.score.toFixed(0);
+    let html=`<tr class="row" data-p="${esc(p.pool)}"><td><span class="score ${color(p.score)}" style="background:${bg(p.score)}">${sc}</span></td>
+      <td><div class="name">${esc(p.name)}</div><div class="sub"><a href="https://www.geckoterminal.com/solana/pools/${esc(p.pool)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">GeckoTerminal</a></div></td>
+      <td class="hide-s">${age(p.created)}</td><td class="num hide-s">${usd(p.liq_usd)}</td>
+      <td class="num">${m.n_buyers??"–"} / ${m.n_trades??"–"}</td>
+      <td><ul class="reasons">${(p.reasons||[]).map(r=>`<li>${esc(r)}</li>`).join("")||'<li class="sub">nothing unusual</li>'}</ul></td>
+      <td class="hide-s">${spark(p.ohlcv)}</td></tr>`;
+    if(open.has(p.pool)){
+      html+=`<tr class="detail"><td></td><td colspan="6"><div class="sub" style="margin-bottom:6px">First ${m.early_k??0} buyers (early cohort). Bought ${(100*(m.early_share_of_buy_volume||0)).toFixed(0)}% of buy volume, sold ${(100*(m.early_dump_ratio||0)).toFixed(0)}% of their tokens.</div>
+        <div class="wallets">${(m.early_wallets||[]).map(w=>`<a href="https://solscan.io/account/${esc(w)}" target="_blank" rel="noopener">${esc(w.slice(0,4))}…${esc(w.slice(-4))}</a>`).join("")}</div></td></tr>`;
+    }
+    return html;
+  }).join("");
+  document.querySelectorAll("tr.row").forEach(tr=>tr.onclick=()=>{const p=tr.dataset.p;open.has(p)?open.delete(p):open.add(p);render()});
+}
+async function load(){
+  try{
+    const r=await fetch("data/scan.json?"+Date.now());DATA=await r.json();ALERT=DATA.alert_score||60;
+    const scored=DATA.pools.filter(p=>p.score!=null).length;
+    $("#meta").textContent=`${scored} launches scored · updated ${age(DATA.generated_at)} ago · every ${DATA.interval_min} min`;
+    render();
+  }catch(e){$("#meta").textContent="no data yet"}
+}
+["#q","#onlyScored","#onlyHigh"].forEach(s=>$(s).addEventListener("input",render));
+load();setInterval(load,60000);
+</script>
+</body>
+</html>
