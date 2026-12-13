@@ -1,11 +1,17 @@
 """Early-buyer cluster scoring from CoinGecko pool trades.
 
-Input: list of trade items exactly as returned by /pools/{pool}/trades (data[]).
-No holders endpoint on Demo, so the 'cluster' signal comes from who bought first,
-how tightly they bought, and whether the same wallets keep showing up across launches.
+Input: trade items as returned by /pools/{pool}/trades (data[]).
+Demo key gives the last 300 trades within 24h and no holders, so the signal comes
+from who bought first, whether they bought in the same blocks, whether they already
+dumped, and whether the same wallets show up early on many launches.
 """
+import math
 from collections import defaultdict
 from datetime import datetime
+
+TRADES_CAP = 300          # Demo key returns at most this many trades
+MIN_BUYERS_FULL_CONF = 20  # below this, scores are scaled down
+LAUNCH_GAP_MIN = 15        # first seen trade this long after pool creation = launch not visible
 
 
 def _ts(s):
@@ -30,82 +36,107 @@ def parse_trades(items):
     return out
 
 
-def early_buyers(trades, first_n=30):
+def first_buys(trades):
+    """First buy of each wallet, in order."""
     seen, res = set(), []
     for t in trades:
-        if t["kind"] != "buy" or t["wallet"] in seen:
-            continue
-        seen.add(t["wallet"])
-        res.append(t)
-        if len(res) >= first_n:
-            break
+        if t["kind"] == "buy" and t["wallet"] not in seen:
+            seen.add(t["wallet"])
+            res.append(t)
     return res
 
 
-def same_block_groups(trades, min_size=3):
-    """Buys from distinct wallets landing in one block -> likely bundled launch buys."""
-    by_block = defaultdict(set)
-    for t in trades:
-        if t["kind"] == "buy":
-            by_block[t["block"]].add(t["wallet"])
-    return {b: w for b, w in by_block.items() if len(w) >= min_size}
+def early_k(n_buyers):
+    """Early cohort = first 20% of buyers, at least 3, at most 30."""
+    if n_buyers <= 3:
+        return n_buyers
+    return max(3, min(30, math.ceil(0.2 * n_buyers)))
 
 
-def pool_metrics(trades, first_n=30):
+def pool_metrics(trades, pool_created_at=None):
     buys = [t for t in trades if t["kind"] == "buy"]
     sells = [t for t in trades if t["kind"] == "sell"]
-    total_buy = sum(t["usd"] for t in buys) or 1e-9
-    eb = early_buyers(trades, first_n)
-    eb_wallets = {t["wallet"] for t in eb}
-    eb_buy_usd = sum(t["usd"] for t in buys if t["wallet"] in eb_wallets)
-    bundles = same_block_groups(trades)
-    bundled_wallets = set().union(*bundles.values()) if bundles else set()
-    eb_sell_usd = sum(t["usd"] for t in sells if t["wallet"] in eb_wallets)
+    fb = first_buys(trades)
+    n_buyers = len(fb)
+    k = early_k(n_buyers)
+    early = fb[:k]
+    early_wallets = {t["wallet"] for t in early}
+
+    total_buy = sum(t["usd"] for t in buys)
+    early_buy = sum(t["usd"] for t in buys if t["wallet"] in early_wallets)
+    early_sell = sum(t["usd"] for t in sells if t["wallet"] in early_wallets)
+
+    # bundling only inside the launch cohort: 3+ early wallets whose first buy is in one block
+    by_block = defaultdict(set)
+    for t in early:
+        by_block[t["block"]].add(t["wallet"])
+    bundles = {b: w for b, w in by_block.items() if len(w) >= 3}
+    bundled = set().union(*bundles.values()) if bundles else set()
+
+    # can we actually see the launch?
+    launch_visible = len(trades) < TRADES_CAP
+    if launch_visible and pool_created_at and trades:
+        gap = (trades[0]["ts"] - _ts(pool_created_at)).total_seconds() / 60
+        launch_visible = gap <= LAUNCH_GAP_MIN
+
     return {
         "n_trades": len(trades),
-        "n_buyers": len({t["wallet"] for t in buys}),
-        "early_wallets": sorted(eb_wallets),
-        "early_share_of_buy_volume": eb_buy_usd / total_buy,
+        "n_buyers": n_buyers,
+        "early_k": k,
+        "early_wallets": sorted(early_wallets),
+        "early_share_of_buy_volume": early_buy / total_buy if total_buy else 0.0,
         "bundled_blocks": len(bundles),
-        "bundled_wallets": sorted(bundled_wallets),
-        "bundled_share_of_early": len(bundled_wallets & eb_wallets) / max(len(eb_wallets), 1),
-        "early_dump_ratio": eb_sell_usd / max(eb_buy_usd, 1e-9),
-        "buy_usd": sum(t["usd"] for t in buys),
+        "bundled_share_of_early": len(bundled) / k if k else 0.0,
+        "early_dump_ratio": early_sell / early_buy if early_buy else 0.0,
+        "buy_usd": total_buy,
         "sell_usd": sum(t["usd"] for t in sells),
+        "launch_visible": launch_visible,
+        "confidence": min(1.0, n_buyers / MIN_BUYERS_FULL_CONF),
     }
 
 
 class RepeatTracker:
-    """Wallets that are early buyers on many different new pools = serial sniper / farm cluster."""
+    """Wallets early on many different new pools = serial sniper / farm cluster."""
 
     def __init__(self):
-        self.seen = defaultdict(set)  # wallet -> set(pool)
+        self.seen = defaultdict(set)
 
     def add(self, pool, wallets):
         for w in wallets:
             self.seen[w].add(pool)
 
     def repeat_share(self, wallets, min_pools=3):
-        if not wallets:
+        if len(wallets) < 3:
             return 0.0
         rep = [w for w in wallets if len(self.seen.get(w, ())) >= min_pools]
         return len(rep) / len(wallets)
 
 
+def _ramp(x, lo, hi):
+    return max(0.0, min(1.0, (x - lo) / (hi - lo)))
+
+
 def risk_score(m, repeat_share=0.0):
-    """0..100, higher = more coordinated / more likely engineered launch. Weights are a first guess."""
-    s = 0.0
-    s += 35 * min(m["early_share_of_buy_volume"] / 0.8, 1.0)
-    s += 25 * min(m["bundled_share_of_early"] / 0.5, 1.0)
-    s += 20 * min(m["early_dump_ratio"] / 1.0, 1.0)
-    s += 20 * min(repeat_share / 0.4, 1.0)
+    """0..100, higher = more coordinated launch. Scaled down when data is thin.
+    Returns (score, reasons). Pools whose launch isn't visible get score None."""
+    if not m["launch_visible"]:
+        return None, ["launch not in the visible trade window, not scored"]
+    # first 20% of buyers would hold ~20% of buy volume if buying was spread evenly
+    s = 35 * _ramp(m["early_share_of_buy_volume"], 0.3, 0.8)
+    s += 25 * _ramp(m["bundled_share_of_early"], 0.0, 0.5)
+    s += 20 * _ramp(m["early_dump_ratio"], 0.3, 1.0)
+    s += 20 * _ramp(repeat_share, 0.1, 0.4)
+    score = round(s * m["confidence"], 1)
+
     reasons = []
     if m["early_share_of_buy_volume"] > 0.5:
-        reasons.append(f"first buyers hold {m['early_share_of_buy_volume']:.0%} of buy volume")
+        reasons.append(f"first {m['early_k']} of {m['n_buyers']} buyers made {m['early_share_of_buy_volume']:.0%} of buy volume")
     if m["bundled_blocks"]:
-        reasons.append(f"{m['bundled_blocks']} blocks with 3+ wallets buying together")
+        reasons.append(f"{m['bundled_blocks']} launch blocks with 3+ wallets buying together")
     if m["early_dump_ratio"] > 0.5:
         reasons.append(f"early wallets already sold {m['early_dump_ratio']:.0%} of what they bought")
     if repeat_share > 0.2:
         reasons.append(f"{repeat_share:.0%} of early wallets are repeat snipers")
-    return round(s, 1), reasons
+    if m["confidence"] < 1:
+        reasons.append(f"thin data: {m['n_buyers']} buyers")
+    return score, reasons

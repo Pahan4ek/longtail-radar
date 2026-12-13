@@ -1,43 +1,69 @@
 import sys, os, unittest
+from datetime import datetime, timedelta, timezone
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from radar.cluster import parse_trades, pool_metrics, RepeatTracker, risk_score
 
+T0 = datetime(2026, 12, 13, 10, 0, tzinfo=timezone.utc)
+CREATED = "2026-12-13T10:00:00Z"
 
-def tr(wallet, kind, usd, block, sec, anomalous=False):
+
+def tr(wallet, kind, usd, block, anomalous=False):
+    ts = (T0 + timedelta(seconds=(block - 100) * 0.4 + 1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     return {"attributes": {"tx_from_address": wallet, "kind": kind, "volume_in_usd": str(usd),
-                           "block_number": block, "block_timestamp": f"2026-12-13T10:00:{sec:02d}Z",
+                           "block_number": block, "block_timestamp": ts,
                            "tx_hash": f"tx{wallet}{block}{kind}", "is_anomalous": anomalous}}
 
 
 def engineered():
-    t = [tr(f"S{i}", "buy", 500, 100, 1) for i in range(6)]          # 6 wallets same block
-    t += [tr(f"R{i}", "buy", 20, 110 + i, 10 + i) for i in range(10)]  # retail later
-    t += [tr(f"S{i}", "sell", 600, 130, 40) for i in range(5)]       # snipers dump
-    t.append(tr("X", "buy", 99999, 105, 5, anomalous=True))           # dropped
+    t = [tr(f"S{i}", "buy", 500, 100) for i in range(6)]               # 6 wallets in the launch block
+    t += [tr(f"R{i}", "buy", 20, 110 + i) for i in range(30)]          # retail after
+    t += [tr(f"S{i}", "sell", 600, 150) for i in range(5)]             # snipers dump
+    t.append(tr("X", "buy", 99999, 105, anomalous=True))               # dropped
     return t
 
 
 def organic():
-    return [tr(f"W{i}", "buy", 50 + i, 100 + i, i) for i in range(30)] + \
-           [tr(f"W{i}", "sell", 10, 140 + i, 50) for i in range(3)]
+    return [tr(f"W{i}", "buy", 50 + i, 100 + i) for i in range(30)] + \
+           [tr(f"W{i}", "sell", 10, 140 + i) for i in range(3)]
+
+
+def score(items, created=CREATED, repeat=0.0):
+    return risk_score(pool_metrics(parse_trades(items), created), repeat)
 
 
 class T(unittest.TestCase):
     def test_anomalous_dropped(self):
         self.assertNotIn("X", {t["wallet"] for t in parse_trades(engineered())})
 
+    def test_early_share_not_trivially_full(self):
+        m = pool_metrics(parse_trades(organic()), CREATED)
+        self.assertEqual(m["early_k"], 6)
+        self.assertLess(m["early_share_of_buy_volume"], 0.3)
+
     def test_engineered_scores_high(self):
-        m = pool_metrics(parse_trades(engineered()), first_n=10)
-        self.assertEqual(m["bundled_blocks"], 1)
-        self.assertGreater(m["early_share_of_buy_volume"], 0.9)
-        s, reasons = risk_score(m)
+        s, reasons = score(engineered())
         self.assertGreater(s, 70)
-        self.assertTrue(reasons)
+        self.assertTrue(any("together" in r for r in reasons))
 
     def test_organic_scores_low(self):
-        m = pool_metrics(parse_trades(organic()), first_n=10)
-        s, _ = risk_score(m)
-        self.assertLess(s, 35)
+        s, _ = score(organic())
+        self.assertLess(s, 20)
+
+    def test_thin_data_scaled_down(self):
+        thin = [tr("A", "buy", 500, 100), tr("B", "buy", 500, 100), tr("C", "buy", 10, 101),
+                tr("A", "sell", 600, 105), tr("B", "sell", 600, 105)]
+        s, reasons = score(thin)
+        self.assertLess(s, 25)
+        self.assertTrue(any("thin data" in r for r in reasons))
+
+    def test_capped_window_not_scored(self):
+        many = [tr(f"W{i}", "buy", 10, 100 + i) for i in range(300)]
+        s, _ = score(many)
+        self.assertIsNone(s)
+
+    def test_launch_gap_not_scored(self):
+        s, _ = score(engineered(), created="2026-12-13T08:00:00Z")
+        self.assertIsNone(s)
 
     def test_repeat_tracker(self):
         rt = RepeatTracker()
@@ -45,6 +71,7 @@ class T(unittest.TestCase):
             rt.add(p, ["S1", "S2"])
         rt.add("a", ["N1"])
         self.assertAlmostEqual(rt.repeat_share(["S1", "S2", "N1", "N2"]), 0.5)
+        self.assertEqual(rt.repeat_share(["S1", "S2"]), 0.0)  # too few wallets to judge
 
 
 if __name__ == "__main__":
