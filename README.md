@@ -31,7 +31,7 @@ TODO: dashboard link · demo video link
 
 ## Setup
     cp .env.example .env   # put your own keys in .env, never commit it
-    python3 -m unittest discover -s tests
+    python3 -m unittest discover -s tests -t .
     python3 -m radar.scan 2
 
 ## Attribution
