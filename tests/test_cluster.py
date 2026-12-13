@@ -7,17 +7,20 @@ T0 = datetime(2026, 12, 13, 10, 0, tzinfo=timezone.utc)
 CREATED = "2026-12-13T10:00:00Z"
 
 
-def tr(wallet, kind, usd, block, anomalous=False):
+def tr(wallet, kind, usd, block, anomalous=False, tokens=None):
+    tokens = usd if tokens is None else tokens
     ts = (T0 + timedelta(seconds=(block - 100) * 0.4 + 1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     return {"attributes": {"tx_from_address": wallet, "kind": kind, "volume_in_usd": str(usd),
                            "block_number": block, "block_timestamp": ts,
-                           "tx_hash": f"tx{wallet}{block}{kind}", "is_anomalous": anomalous}}
+                           "tx_hash": f"tx{wallet}{block}{kind}", "is_anomalous": anomalous,
+                           "to_token_amount": str(tokens) if kind == "buy" else "1",
+                           "from_token_amount": str(tokens) if kind == "sell" else "1"}}
 
 
 def engineered():
     t = [tr(f"S{i}", "buy", 500, 100) for i in range(6)]               # 6 wallets in the launch block
     t += [tr(f"R{i}", "buy", 20, 110 + i) for i in range(30)]          # retail after
-    t += [tr(f"S{i}", "sell", 600, 150) for i in range(5)]             # snipers dump
+    t += [tr(f"S{i}", "sell", 600, 150, tokens=500) for i in range(5)] # snipers dump all, at a profit
     t.append(tr("X", "buy", 99999, 105, anomalous=True))               # dropped
     return t
 
@@ -48,6 +51,13 @@ class T(unittest.TestCase):
     def test_organic_scores_low(self):
         s, _ = score(organic())
         self.assertLess(s, 20)
+
+    def test_dump_ratio_in_tokens_and_capped(self):
+        m = pool_metrics(parse_trades(engineered()), CREATED)
+        self.assertLessEqual(m["early_dump_ratio"], 1.0)  # USD out > USD in, tokens equal
+        self.assertGreater(m["early_dump_ratio"], 0.8)
+        extra = [tr("A", "buy", 100, 100, tokens=100), tr("A", "sell", 300, 101, tokens=250)]
+        self.assertEqual(pool_metrics(parse_trades(extra), CREATED)["early_dump_ratio"], 1.0)
 
     def test_thin_data_scaled_down(self):
         thin = [tr("A", "buy", 500, 100), tr("B", "buy", 500, 100), tr("C", "buy", 10, 101),

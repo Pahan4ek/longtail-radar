@@ -24,9 +24,12 @@ def parse_trades(items):
         a = it["attributes"]
         if a.get("is_anomalous"):
             continue
+        # base-token amount: what a buy received / what a sell gave away
+        amt = a.get("to_token_amount") if a["kind"] == "buy" else a.get("from_token_amount")
         out.append({
             "wallet": a["tx_from_address"],
             "kind": a["kind"],
+            "tokens": float(amt or 0),
             "usd": float(a["volume_in_usd"] or 0),
             "block": int(a["block_number"]),
             "ts": _ts(a["block_timestamp"]),
@@ -64,7 +67,9 @@ def pool_metrics(trades, pool_created_at=None):
 
     total_buy = sum(t["usd"] for t in buys)
     early_buy = sum(t["usd"] for t in buys if t["wallet"] in early_wallets)
-    early_sell = sum(t["usd"] for t in sells if t["wallet"] in early_wallets)
+    # dump ratio in tokens, not USD: selling higher than you bought is not >100% dumped
+    early_tok_in = sum(t["tokens"] for t in buys if t["wallet"] in early_wallets)
+    early_tok_out = sum(t["tokens"] for t in sells if t["wallet"] in early_wallets)
 
     # bundling only inside the launch cohort: 3+ early wallets whose first buy is in one block
     by_block = defaultdict(set)
@@ -87,7 +92,8 @@ def pool_metrics(trades, pool_created_at=None):
         "early_share_of_buy_volume": early_buy / total_buy if total_buy else 0.0,
         "bundled_blocks": len(bundles),
         "bundled_share_of_early": len(bundled) / k if k else 0.0,
-        "early_dump_ratio": early_sell / early_buy if early_buy else 0.0,
+        # capped: tokens can also arrive by transfer, outside the buys we see
+        "early_dump_ratio": min(1.0, early_tok_out / early_tok_in) if early_tok_in else 0.0,
         "buy_usd": total_buy,
         "sell_usd": sum(t["usd"] for t in sells),
         "launch_visible": launch_visible,
@@ -134,7 +140,7 @@ def risk_score(m, repeat_share=0.0):
     if m["bundled_blocks"]:
         reasons.append(f"{m['bundled_blocks']} launch blocks with 3+ wallets buying together")
     if m["early_dump_ratio"] > 0.5:
-        reasons.append(f"early wallets already sold {m['early_dump_ratio']:.0%} of what they bought")
+        reasons.append(f"early wallets already sold {m['early_dump_ratio']:.0%} of the tokens they bought")
     if repeat_share > 0.2:
         reasons.append(f"{repeat_share:.0%} of early wallets are repeat snipers")
     if m["confidence"] < 1:
