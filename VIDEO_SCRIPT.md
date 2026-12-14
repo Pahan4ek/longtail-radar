@@ -1,23 +1,26 @@
-# Demo video script (target 2:30, hard limit 3:00)
-Record screen + voice, or screen + English subtitles if you'd rather not talk.
+# Demo video script (about 2:30, hard limit 3:00)
 
-**0:00–0:20 — Problem**
-"New Solana pools launch every minute. A lot of them are rigged: a handful of wallets buy in the first block, wait for retail, and dump. By the time you see the chart, it's over."
+Record the screen with your voice, or screen only with these lines as English subtitles.
+Before recording: open https://radar.dyor.guru, wait for the table, and have the Telegram chat with the bot open in a second window.
 
-**0:20–0:40 — What it is**
-"Long Tail Launch Radar watches every new Solana pool through the CoinGecko API and gives each launch a risk score from 0 to 100, with the reasons in plain English."
+**0:00–0:20 · Problem** (dashboard on screen, not scrolled)
+"New Solana pools launch every minute. Many are rigged: a few wallets buy in the first blocks, wait for retail, and dump. By the time you see the chart, it's over."
 
-**0:40–1:30 — Live dashboard** (show the dashboard)
-- Scroll the list of fresh pools, sorted by score.
-- Open one high-score pool: "Six wallets bought in the same block and took 90% of early buy volume. Five of them have already sold."
-- Show the price chart from CoinGecko OHLCV next to the early-wallet table.
-- Open one low-score pool for contrast: "Thirty different buyers, spread over many blocks. Looks organic."
+**0:20–0:40 · What it is**
+"Long Tail Launch Radar watches every new Solana pool through the CoinGecko API and gives each launch a risk score from 0 to 100, with the reasons in plain English. It runs 24/7 and refreshes every 20 minutes."
 
-**1:30–1:55 — Alert** (show Telegram)
-"When a pool crosses the threshold, it lands in Telegram with the score and the reasons, so you see it before you ape."
+**0:40–1:30 · Live dashboard**
+- Point at the top row with a red score: read its reasons out loud, for example "the first 4 of 20 buyers made 94% of buy volume, and they already sold everything."
+- Point at the price sparkline: "this is CoinGecko OHLCV for the same pool."
+- Click the row: "here are those early wallets, each one links to Solscan."
+- Scroll down to a green or amber pool: "more buyers, spread over many blocks, looks organic."
+- Tick "only alerts", then untick it.
 
-**1:55–2:25 — How it works**
-"CoinGecko new_pools gives the feed, pool trades give the first buyers, OHLCV gives the chart. On top of that I score bundles, early dumps and repeat snipers that show up across many launches. Everything is Solana onchain data, and it runs 24/7 on a small cloud server."
+**1:30–1:55 · Alert** (switch to Telegram)
+"When a pool crosses the threshold, it lands in Telegram once, with the score, the reasons and a GeckoTerminal link, so you see it before you buy."
 
-**2:25–2:40 — Close**
-"Repo, setup and the live dashboard are in the links. Data provided by CoinGecko."
+**1:55–2:20 · How it works**
+"CoinGecko new_pools gives the feed, pool trades give the first buyers, OHLCV gives the chart. On top of that I score early share of volume, same-block bundles, early dumps and repeat snipers that show up across many launches. All of it is Solana on-chain data."
+
+**2:20–2:35 · Close**
+"Everything was built during the hackathon. Repo, setup and the live dashboard are in the links. Data provided by CoinGecko."

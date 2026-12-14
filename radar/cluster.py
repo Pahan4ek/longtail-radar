@@ -138,7 +138,8 @@ def risk_score(m, repeat_share=0.0):
     if m["early_share_of_buy_volume"] > 0.5:
         reasons.append(f"first {m['early_k']} of {m['n_buyers']} buyers made {m['early_share_of_buy_volume']:.0%} of buy volume")
     if m["bundled_blocks"]:
-        reasons.append(f"{m['bundled_blocks']} launch blocks with 3+ wallets buying together")
+        n = m['bundled_blocks']
+        reasons.append(f"{n} launch block{'s' if n != 1 else ''} with 3+ wallets buying together")
     if m["early_dump_ratio"] > 0.5:
         reasons.append(f"early wallets already sold {m['early_dump_ratio']:.0%} of the tokens they bought")
     if repeat_share > 0.2:

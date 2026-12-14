@@ -1,52 +1,73 @@
-# Long Tail Launch Radar (working name)
+# Long Tail Launch Radar
 
-Risk radar for brand-new Solana pools: finds wallets that buy first and in sync, scores how engineered a launch looks.
-Built for the CoinGecko API x Superteam "Long Tail" hackathon (Trading track), Dec 2026.
+Risk radar for brand-new Solana pools. It finds wallets that buy first and in sync, then scores how engineered a launch looks, from 0 to 100, with the reasons in plain English.
 
-## How CoinGecko API is used
-- `GET /onchain/networks/solana/new_pools` — feed of pools created in the last 48h (Demo key).
-- `GET /onchain/networks/solana/pools/{pool}/trades` — last 300 trades per pool; first buyers, same-block bundles, early dumps.
-- `GET /onchain/networks/solana/pools/{pool}/ohlcv/minute` — price chart on the dashboard.
+Built for the CoinGecko API x Superteam "Long Tail" hackathon, Trading track, December 2026.
 
-## How Solana is used
-Solana onchain data: pools, swaps and wallet addresses on Solana DEXes; optional funding-source trace of early wallets via Helius RPC.
+- **Live dashboard:** https://radar.dyor.guru
+- **Repo:** https://github.com/Pahan4ek/longtail-radar
+- **Demo video:** VIDEO_LINK
 
 ## What it does
-Every few minutes it pulls new Solana pools from CoinGecko, reads their first trades and flags launches where a small group of wallets bought first, bought together and dumped on everyone else. Each pool gets a 0–100 risk score with plain-English reasons; high scores go to a Telegram alert.
-
-## Risk signals
-- Early buyers' share of buy volume (first 30 unique buyers)
-- Same-block bundles: 3+ wallets buying in one block
-- Early dump ratio: how much the first buyers already sold
-- Repeat snipers: wallets that are early on many new pools
-
-## Built during the hackathon (from 1 Dec 2026)
-TODO: list what is new vs. the older ClusterPulse scanner.
+Every 20 minutes the radar pulls new Solana pools from CoinGecko, reads their first trades and flags launches where a small group of wallets bought first, bought together and dumped on everyone else. Each pool gets a risk score with reasons. Pools above the alert threshold go to Telegram once.
 
 ## Screenshots
-TODO: 2–4 screenshots or GIFs of the dashboard and an alert.
+Dashboard, sorted by risk, with reasons and a CoinGecko OHLCV sparkline:
 
-## Live demo
-TODO: dashboard link · demo video link
+![Dashboard](docs/dashboard.png)
+
+Click a row to see the early wallets, each linked to Solscan:
+
+![Early wallets](docs/early-wallets.png)
+
+## How CoinGecko API is used
+CoinGecko on-chain data is the only market data source (Demo key, `x-cg-demo-api-key` header).
+- `GET /onchain/networks/solana/new_pools` (with `include=base_token,quote_token,dex`): the feed of fresh pools, their liquidity and token names.
+- `GET /onchain/networks/solana/pools/{pool}/trades`: up to the last 300 trades of a pool. This gives the first buyers, same-block bundles and how much the early wallets already sold.
+- `GET /onchain/networks/solana/pools/{pool}/ohlcv/minute`: the price sparkline for the top pools on the dashboard.
+
+## How Solana is used
+Everything it scores is Solana on-chain activity: pools on Solana DEXes, their swaps, block numbers and wallet addresses. Only SOL, USDC and USDT quoted pools are scored. Early wallets link to Solscan, pools link to GeckoTerminal.
+
+## Risk signals
+The early cohort is the first 20% of unique buyers (at least 3, at most 30).
+- **Early share:** how much of all buy volume the early cohort made (up to 35 points).
+- **Bundles:** blocks at launch where 3+ early wallets bought together (up to 25 points).
+- **Early dump:** share of their tokens the early wallets already sold (up to 20 points).
+- **Repeat snipers:** early wallets that were early on 3+ other new pools (up to 20 points).
+
+The score is scaled down when a pool has fewer than 20 buyers ("thin data"). Pools whose launch is not visible in the last 300 trades are left unscored instead of guessed.
+
+## Built during the hackathon (from 1 Dec 2026)
+All code in this repo was written during the hackathon; the first commit is from 13 Dec 2026.
+- CoinGecko on-chain client with rate limiting and retries
+- Early-cohort scoring: early share, same-block bundles, early dump in token amounts, repeat snipers
+- 24/7 scan loop with a daily API call budget
+- Web dashboard with filters, early-wallet drill-down and OHLCV sparklines
+- Telegram alerts
+- systemd installer and the live deployment at radar.dyor.guru
 
 ## Setup
-    cp .env.example .env   # put your own keys in .env, never commit it
+Python 3, standard library only, no dependencies.
+
+    git clone https://github.com/Pahan4ek/longtail-radar && cd longtail-radar
+    cp .env.example .env      # put your own CoinGecko Demo key in .env, never commit it
     python3 -m unittest discover -s tests -t .
-    python3 -m radar.scan 2          # one-off scan, prints the top 10
+    python3 -m radar.scan 2   # one-off scan of 2 pages of new pools, prints the top 10
 
-Run 24/7 (systemd, needs sudo):
+Run 24/7 on Linux with systemd (needs sudo):
 
-    bash deploy/install.sh           # scan loop + dashboard on 127.0.0.1:8090
+    bash deploy/install.sh    # scan loop + dashboard on 127.0.0.1:8090
     journalctl -u longtail-radar -f
 
-Telegram alerts: create a bot with @BotFather, put TELEGRAM_BOT_TOKEN in .env, send /start to the bot,
-run `python3 -m radar.tg` to get your chat id, put it in TELEGRAM_CHAT_ID, restart the service.
+Put a reverse proxy (for example Caddy) in front of port 8090 for a public dashboard.
 
-API budget: the loop checks each new pool once, rechecks hourly while it is under 2h old, and stops at
-DAILY_CALL_BUDGET calls per day (default 1000). Pure Python standard library, no dependencies.
+Telegram alerts: create a bot with @BotFather, put `TELEGRAM_BOT_TOKEN` in .env, send /start to the bot, run `python3 -m radar.tg` to get your chat id, put it in `TELEGRAM_CHAT_ID` and restart the service.
+
+Settings in .env (defaults): `SCAN_INTERVAL_MIN=20`, `RECHECK_MIN=60`, `MAX_AGE_H=2`, `ALERT_SCORE=60`, `TOP_CHARTS=3`, `DAILY_CALL_BUDGET=1000`. Each new pool is checked once, rechecked at most hourly while it is under 2 hours old, and the loop stops calling the API for the day at the budget.
 
 ## Attribution
-Data provided by CoinGecko (https://www.coingecko.com), shown on every screen that uses it, per the CoinGecko attribution guide.
+Data provided by CoinGecko (https://www.coingecko.com). The dashboard footer says "Data provided by CoinGecko" and every Telegram alert ends with "Data: CoinGecko".
 
 ## Limits
-CoinGecko Demo key: last 300 trades per pool within 24h, no holders data. Scores are a heuristic, not financial advice.
+CoinGecko Demo key: the last 300 trades per pool within 24 hours, no holder data. Scores are a heuristic, not financial advice.
