@@ -71,3 +71,6 @@ Data provided by CoinGecko (https://www.coingecko.com). The dashboard footer say
 
 ## Limits
 CoinGecko Demo key: the last 300 trades per pool within 24 hours, no holder data. Scores are a heuristic, not financial advice.
+
+## License
+MIT, see [LICENSE](LICENSE).
