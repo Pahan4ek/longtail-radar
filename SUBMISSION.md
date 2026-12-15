@@ -18,4 +18,4 @@ New Solana pools launch every minute, and many are engineered: a few wallets buy
 **Links:**
 - Live demo: https://radar.dyor.guru
 - GitHub: https://github.com/Pahan4ek/longtail-radar
-- Demo video: VIDEO_LINK
+- Demo video: https://youtu.be/bem3guMqdWQ

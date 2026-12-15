@@ -6,7 +6,7 @@ Built for the CoinGecko API x Superteam "Long Tail" hackathon, Trading track, De
 
 - **Live dashboard:** https://radar.dyor.guru
 - **Repo:** https://github.com/Pahan4ek/longtail-radar
-- **Demo video:** VIDEO_LINK
+- **Demo video:** https://youtu.be/bem3guMqdWQ
 
 ## What it does
 Every 20 minutes the radar pulls new Solana pools from CoinGecko, reads their first trades and flags launches where a small group of wallets bought first, bought together and dumped on everyone else. Each pool gets a risk score with reasons. Pools above the alert threshold go to Telegram once.
