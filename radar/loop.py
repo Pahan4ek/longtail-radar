@@ -20,6 +20,8 @@ INTERVAL_MIN = float(os.environ.get("SCAN_INTERVAL_MIN", "20"))
 PAGES = int(os.environ.get("SCAN_PAGES", "1"))
 RECHECK_MIN = float(os.environ.get("RECHECK_MIN", "60"))
 MAX_AGE_H = float(os.environ.get("MAX_AGE_H", "2"))
+HISTORY_H = float(os.environ.get("HISTORY_H", "72"))
+MIN_PASS_CALLS = int(os.environ.get("MIN_PASS_CALLS", "3"))
 ALERT_SCORE = float(os.environ.get("ALERT_SCORE", "60"))
 TOP_CHARTS = int(os.environ.get("TOP_CHARTS", "3"))
 # CoinGecko Demo plan: 10k call credits a month (pricing page, Dec 2026). Keep headroom for manual runs.
@@ -73,7 +75,7 @@ def one_pass(c, st):
     # so the dashboard never goes dark: a few calls every pass instead of a burst and then nothing
     passes_left = max(1, -(-_minutes_left_in_month() // INTERVAL_MIN))
     remaining = max(0, MONTHLY_BUDGET - st["month_calls"])
-    pass_cap = min(remaining, max(3, -(-remaining // passes_left)))
+    pass_cap = min(remaining, max(MIN_PASS_CALLS, -(-remaining // passes_left)))
     trades_cap = pass_cap - 1 if pass_cap >= 3 else pass_cap   # keep one call for a price chart
 
     def budget_left(limit=None):
@@ -92,11 +94,13 @@ def one_pass(c, st):
                         "liq_usd": a.get("reserve_in_usd"), "fdv_usd": a.get("fdv_usd"),
                         "price_change": a.get("price_change_percentage"), "volume_usd": a.get("volume_usd"),
                         "quote": QUOTES.get(_rel_addr(pool, "quote_token"))})
-    # drop old pools; check never-seen pools first (newest first), then due rechecks
+    # keep scored pools as history
     for addr in list(st["pools"]):
-        if _age_h(st["pools"][addr].get("created", "")) > MAX_AGE_H:
+        age = _age_h(st["pools"][addr].get("created", ""))
+        if age > HISTORY_H or (age > MAX_AGE_H and "metrics" not in st["pools"][addr]):
             del st["pools"][addr]
-    due = [a for a, r in st["pools"].items() if now - r["checked"] >= RECHECK_MIN * 60]
+    due = [a for a, r in st["pools"].items()
+           if now - r["checked"] >= RECHECK_MIN * 60 and _age_h(r.get("created", "")) <= MAX_AGE_H]
     due.sort(key=lambda a: (st["pools"][a]["checked"] > 0, _age_h(st["pools"][a].get("created", ""))))
     for addr in due:
         rec = st["pools"][addr]
@@ -124,8 +128,9 @@ def one_pass(c, st):
         rec["repeat_share"] = rs
         rows.append(rec)
     rows.sort(key=lambda r: -(r["score"] if r["score"] is not None else -1))
-    # charts for the top pools
-    for rec in rows[:TOP_CHARTS]:
+    # charts for the top live pools
+    live = [r for r in rows if _age_h(r.get("created", "")) <= MAX_AGE_H]
+    for rec in live[:TOP_CHARTS]:
         if now - rec.get("ohlcv_at", 0) < RECHECK_MIN * 60:
             continue                                   # chart is fresh enough, save the call
         if not budget_left():

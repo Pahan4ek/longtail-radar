@@ -5,42 +5,73 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Long Tail Launch Radar</title>
 <style>
-:root{--bg:#f4f2fb;--card:#fff;--ink:#1d1830;--mut:#6b6585;--line:#e4e0f2;--acc:#6d4aff;--hi:#e5484d;--mid:#f5a524;--lo:#30a46c}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
-header{padding:20px 24px 8px;display:flex;flex-wrap:wrap;gap:12px;align-items:baseline;justify-content:space-between}
-h1{margin:0;font-size:20px;letter-spacing:-.01em}h1 span{color:var(--acc)}
-.meta{color:var(--mut);font-size:13px}
-.bar{padding:0 24px 12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.bar input{padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;min-width:220px}
-.bar label{color:var(--mut);font-size:13px;display:flex;gap:6px;align-items:center}
-main{padding:0 24px 24px}
-table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
-th{font-weight:600;font-size:12px;color:var(--mut);text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);background:#faf9fe}
-td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
-tr.row{cursor:pointer}tr.row:hover td{background:#faf8ff}
-.score{display:inline-block;min-width:44px;text-align:center;font-weight:700;border-radius:8px;padding:3px 6px;color:#fff}
-.na{background:#b9b4cc}.num{font-variant-numeric:tabular-nums;white-space:nowrap}
-.reasons{margin:0;padding-left:16px;color:#3b3552}.reasons li{margin:1px 0}
-.name{font-weight:600}.sub{color:var(--mut);font-size:12px}
+:root{--bg:#0b0d12;--panel:#12151d;--panel2:#171b25;--ink:#e8ebf3;--mut:#8a91a6;--line:#232838;--acc:#8b7bff;--hi:#ff5a5f;--mid:#f5b13d;--lo:#34c77b}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(1200px 500px at 15% -10%,#1d1838 0,transparent 60%),var(--bg);color:var(--ink);font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100vh}
+.wrap{max-width:1280px;margin:0 auto;padding:28px 28px 40px}
+header{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between;margin-bottom:22px}
+.brand{display:flex;align-items:center;gap:12px}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--lo);box-shadow:0 0 0 0 rgba(52,199,123,.6);animation:p 2s infinite}
+@keyframes p{70%{box-shadow:0 0 0 10px rgba(52,199,123,0)}100%{box-shadow:0 0 0 0 rgba(52,199,123,0)}}
+h1{margin:0;font-size:24px;font-weight:750;letter-spacing:-.02em}h1 span{color:var(--acc)}
+.tag{color:var(--mut);font-size:13px;margin-top:2px}
+.meta{color:var(--mut);font-size:12.5px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.stat b{display:block;font-size:26px;font-weight:750;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.stat span{color:var(--mut);font-size:12.5px}
+.stat.red b{color:var(--hi)}.stat.amb b{color:var(--mid)}.stat.grn b{color:var(--lo)}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.bar input[type=text]{flex:0 1 300px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);outline:none}
+.bar input[type=text]:focus{border-color:var(--acc)}
+.tog{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--mut);font-size:13px;cursor:pointer;user-select:none}
+.tog input{margin:0;width:15px;height:15px;accent-color:var(--acc);cursor:pointer}
+.tog:has(input:checked){color:var(--ink);border-color:#3b3470;background:#1a1730}
+.tog select{margin:0;background:transparent;color:var(--ink);border:0;font:inherit;cursor:pointer;outline:none}.tog select option{background:var(--panel);color:var(--ink)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+table{width:100%;border-collapse:collapse}
+th{font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);text-align:left;padding:12px 14px;border-bottom:1px solid var(--line);background:var(--panel2)}
+td{padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:middle}
+tbody tr:last-child td{border-bottom:0}
+tr.row{cursor:pointer;transition:background .12s}tr.row:hover td{background:#171b27}
+tr.row.hot td:first-child{box-shadow:inset 3px 0 0 var(--hi)}
+.score{display:inline-grid;place-items:center;width:46px;height:46px;border-radius:50%;font-weight:800;font-size:15px;font-variant-numeric:tabular-nums;background:conic-gradient(var(--c) calc(var(--v)*1%),#262b3a 0);position:relative}
+.score::before{content:"";position:absolute;inset:4px;border-radius:50%;background:var(--panel)}
+.score i{position:relative;font-style:normal;color:var(--c)}
+.na{--c:#5b6175;--v:0}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.reasons{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.reasons li{background:#2a1b22;color:#ffb4b6;border:1px solid #47262f;border-radius:999px;padding:2px 10px;font-size:12.5px}
+.reasons li.ok{background:#14251d;color:#8fe0b4;border-color:#20402f}
+.name{font-weight:650}.sub{color:var(--mut);font-size:12px}
 a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline}
-.detail td{background:#fbfaff}.wallets{display:flex;flex-wrap:wrap;gap:6px}
-.wallets a{font-family:ui-monospace,monospace;font-size:12px;background:#f0ecff;padding:2px 6px;border-radius:6px}
-footer{padding:0 24px 28px;color:var(--mut);font-size:12px}
-.empty{padding:40px;text-align:center;color:var(--mut)}
-@media(max-width:760px){.hide-s{display:none}}
+.detail td{background:#0f1219}
+.wallets{display:flex;flex-wrap:wrap;gap:6px}
+.wallets a{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;background:#1c1a33;border:1px solid #2e2a52;padding:3px 8px;border-radius:8px}
+footer{margin-top:18px;color:var(--mut);font-size:12.5px;line-height:1.6}
+footer b{color:var(--ink)}
+.empty{padding:48px;text-align:center;color:var(--mut)}
+@media(max-width:760px){.hide-s{display:none}.stats{grid-template-columns:1fr}.wrap{padding:18px}}
 </style>
 </head>
 <body>
+<div class="wrap">
 <header>
-  <h1>Long Tail <span>Launch Radar</span></h1>
+  <div class="brand"><div class="dot"></div><div><h1>Long Tail <span>Launch Radar</span></h1><div class="tag">Risk scores for brand-new Solana pools, live</div></div></div>
   <div class="meta" id="meta">loading…</div>
 </header>
-<div class="bar">
-  <input id="q" placeholder="Filter by name or address">
-  <label><input type="checkbox" id="onlyScored" checked> hide unscored</label>
-  <label><input type="checkbox" id="onlyHigh"> only alerts</label>
+<div class="stats">
+  <div class="stat"><b id="sScored">–</b><span>launches scored</span></div>
+  <div class="stat red"><b id="sHigh">–</b><span>high risk (alert)</span></div>
+  <div class="stat grn"><b id="sLow">–</b><span>look organic</span></div>
 </div>
-<main><table>
+<div class="bar">
+  <input type="text" id="q" placeholder="Filter by name or address">
+  <label class="tog">Hide unscored <input type="checkbox" id="onlyScored" checked></label>
+  <label class="tog">Only alerts <input type="checkbox" id="onlyHigh"></label>
+  <label class="tog">Sort <select id="sort"><option value="new" selected>Newest first</option><option value="risk">Riskiest first</option></select></label>
+</div>
+<main class="card"><table>
   <thead><tr><th>Risk</th><th>Pool</th><th class="hide-s">Age</th><th class="num hide-s">Liquidity</th><th class="num">Buyers / trades</th><th>Why</th><th class="hide-s">Price, 6h</th></tr></thead>
   <tbody id="rows"><tr><td colspan="7" class="empty">loading…</td></tr></tbody>
 </table></main>
@@ -48,12 +79,13 @@ footer{padding:0 24px 28px;color:var(--mut);font-size:12px}
   Risk score 0–100: how much a launch looks coordinated (first buyers' share, same-block buys, early dumping, repeat snipers), scaled down when data is thin. Heuristic, not financial advice.<br>
   <b>Data provided by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko</a></b> · onchain pools and trades via the CoinGecko API.
 </footer>
+</div>
 <script>
 let DATA=null, ALERT=60, open=new Set();
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const color=s=>s==null?"na":"";
-const bg=s=>s==null?"":s>=ALERT?"var(--hi)":s>=35?"var(--mid)":"var(--lo)";
+const bg=s=>s==null?"#5b6175":s>=ALERT?"var(--hi)":s>=35?"var(--mid)":"var(--lo)";
 const usd=v=>{v=+v||0;return v>=1e6?"$"+(v/1e6).toFixed(1)+"M":v>=1e3?"$"+(v/1e3).toFixed(1)+"k":"$"+v.toFixed(0)};
 function age(iso){const m=(Date.now()-Date.parse(iso))/6e4;return m<60?Math.round(m)+"m":(m/60).toFixed(1)+"h"}
 function spark(o){
@@ -61,20 +93,22 @@ function spark(o){
   const pts=o.slice().sort((a,b)=>a[0]-b[0]).map(r=>+r[4]);const mn=Math.min(...pts),mx=Math.max(...pts),w=110,h=28;
   const d=pts.map((p,i)=>`${(i/(pts.length-1)*w).toFixed(1)},${(h-2-(mx>mn?(p-mn)/(mx-mn):.5)*(h-4)).toFixed(1)}`).join(" ");
   const up=pts.at(-1)>=pts[0];
-  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><polyline fill="none" stroke="${up?"#30a46c":"#e5484d"}" stroke-width="1.6" points="${d}"/></svg>`;
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><polyline fill="none" stroke="${up?"#34c77b":"#ff5a5f"}" stroke-width="1.6" points="${d}"/></svg>`;
 }
 function render(){
   if(!DATA)return;
   const q=$("#q").value.trim().toLowerCase();
   let rows=DATA.pools.filter(p=>(!q||(p.name+p.pool).toLowerCase().includes(q))&&(!$("#onlyScored").checked||p.score!=null)&&(!$("#onlyHigh").checked||(p.score??0)>=ALERT));
+  const t=p=>Date.parse(p.created)||0;
+  rows.sort($("#sort").value==="risk"?(a,b)=>((b.score??-1)-(a.score??-1))||t(b)-t(a):(a,b)=>t(b)-t(a));
   if(!rows.length){$("#rows").innerHTML='<tr><td colspan="7" class="empty">No pools match.</td></tr>';return}
   $("#rows").innerHTML=rows.map(p=>{
     const m=p.metrics||{};const sc=p.score==null?"n/a":p.score.toFixed(0);
-    let html=`<tr class="row" data-p="${esc(p.pool)}"><td><span class="score ${color(p.score)}" style="background:${bg(p.score)}">${sc}</span></td>
+    let html=`<tr class="row${(p.score??0)>=ALERT?" hot":""}" data-p="${esc(p.pool)}"><td><span class="score ${color(p.score)}" style="--c:${bg(p.score)};--v:${p.score??0}"><i>${sc}</i></span></td>
       <td><div class="name">${esc(p.name)}</div><div class="sub"><a href="https://www.geckoterminal.com/solana/pools/${esc(p.pool)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">GeckoTerminal</a></div></td>
       <td class="hide-s">${age(p.created)}</td><td class="num hide-s">${usd(p.liq_usd)}</td>
       <td class="num">${m.n_buyers??"–"} / ${m.n_trades??"–"}</td>
-      <td><ul class="reasons">${(p.reasons||[]).map(r=>`<li>${esc(r)}</li>`).join("")||'<li class="sub">nothing unusual</li>'}</ul></td>
+      <td><ul class="reasons">${(p.reasons||[]).map(r=>`<li>${esc(r)}</li>`).join("")||'<li class="ok">nothing unusual</li>'}</ul></td>
       <td class="hide-s">${spark(p.ohlcv)}</td></tr>`;
     if(open.has(p.pool)){
       html+=`<tr class="detail"><td></td><td colspan="6"><div class="sub" style="margin-bottom:6px">First ${m.early_k??0} buyers (early cohort). Bought ${(100*(m.early_share_of_buy_volume||0)).toFixed(0)}% of buy volume, sold ${(100*(m.early_dump_ratio||0)).toFixed(0)}% of their tokens.</div>
@@ -87,12 +121,13 @@ function render(){
 async function load(){
   try{
     const r=await fetch("data/scan.json?"+Date.now());DATA=await r.json();ALERT=DATA.alert_score||60;
-    const scored=DATA.pools.filter(p=>p.score!=null).length;
+    const sc=DATA.pools.filter(p=>p.score!=null),scored=sc.length;
+    $("#sScored").textContent=scored;$("#sHigh").textContent=sc.filter(p=>p.score>=ALERT).length;$("#sLow").textContent=sc.filter(p=>p.score<35).length;
     $("#meta").textContent=`${scored} launches scored · updated ${age(DATA.generated_at)} ago · every ${DATA.interval_min} min`;
     render();
   }catch(e){$("#meta").textContent="no data yet"}
 }
-["#q","#onlyScored","#onlyHigh"].forEach(s=>$(s).addEventListener("input",render));
+["#q","#onlyScored","#onlyHigh","#sort"].forEach(s=>$(s).addEventListener("input",render));
 load();setInterval(load,60000);
 </script>
 </body>

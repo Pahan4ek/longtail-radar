@@ -12,7 +12,7 @@ Built for the CoinGecko API x Superteam "Long Tail" hackathon, Trading track, De
 Every 20 minutes the radar pulls new Solana pools from CoinGecko, reads their first trades and flags launches where a small group of wallets bought first, bought together and dumped on everyone else. Each pool gets a risk score with reasons. Pools above the alert threshold go to Telegram once.
 
 ## Screenshots
-Dashboard, sorted by risk, with reasons and a CoinGecko OHLCV sparkline:
+Dashboard with reasons and a CoinGecko OHLCV sparkline. Newest launches come first by default; switch Sort to "Riskiest first" to rank by score:
 
 ![Dashboard](docs/dashboard.png)
 
@@ -64,7 +64,7 @@ Put a reverse proxy (for example Caddy) in front of port 8090 for a public dashb
 
 Telegram alerts: create a bot with @BotFather, put `TELEGRAM_BOT_TOKEN` in .env, send /start to the bot, run `python3 -m radar.tg` to get your chat id, put it in `TELEGRAM_CHAT_ID` and restart the service.
 
-Settings in .env (defaults): `SCAN_INTERVAL_MIN=20`, `RECHECK_MIN=60`, `MAX_AGE_H=2`, `ALERT_SCORE=60`, `TOP_CHARTS=3`, `MONTHLY_CALL_BUDGET=9000` (the Demo key allows 10,000 calls a month). Each new pool is checked once and rechecked at most hourly while it is under 2 hours old. The loop divides what is left of the monthly budget by the passes left in the month, so every pass gets a few calls and the dashboard never goes dark. Price charts are refetched only when older than `RECHECK_MIN`.
+Settings in .env (defaults): `SCAN_INTERVAL_MIN=20`, `RECHECK_MIN=60`, `MAX_AGE_H=2`, `HISTORY_H=72`, `MIN_PASS_CALLS=3`, `ALERT_SCORE=60`, `TOP_CHARTS=3`, `MONTHLY_CALL_BUDGET=9000` (the Demo key allows 10,000 calls a month). Each new pool is checked once and rechecked at most hourly while it is under 2 hours old; scored pools stay on the dashboard for `HISTORY_H` hours. The loop divides what is left of the monthly budget by the passes left in the month, so every pass gets a few calls and the dashboard never goes dark. Price charts are refetched only when older than `RECHECK_MIN`.
 
 ## Attribution
 Data provided by CoinGecko (https://www.coingecko.com). The dashboard footer says "Data provided by CoinGecko" and every Telegram alert ends with "Data: CoinGecko".
