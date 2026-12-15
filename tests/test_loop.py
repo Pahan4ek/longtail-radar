@@ -51,17 +51,40 @@ class T(unittest.TestCase):
 
 
 class Budget(unittest.TestCase):
+    def setUp(self):
+        self.old = loop.MONTHLY_BUDGET, loop._minutes_left_in_month
+
+    def tearDown(self):
+        loop.MONTHLY_BUDGET, loop._minutes_left_in_month = self.old
+
     def test_budget_stops_calls(self):
-        old = loop.DAILY_BUDGET
-        loop.DAILY_BUDGET = 2
-        try:
-            c, st = FakeClient(), {"pools": {}, "alerted": [], "calls": 0}
-            _, calls = loop.one_pass(c, st)
-            self.assertEqual(calls, 2)          # new_pools + one trades call
-            self.assertEqual(len(c.calls), 1)
-        finally:
-            loop.DAILY_BUDGET = old
+        loop.MONTHLY_BUDGET = 2
+        c, st = FakeClient(), {"pools": {}, "alerted": [], "calls": 0}
+        _, calls = loop.one_pass(c, st)
+        self.assertEqual(calls, 2)          # new_pools + one trades call
 
+    def test_budget_is_spread_over_the_month(self):
+        loop.MONTHLY_BUDGET = 100
+        loop._minutes_left_in_month = lambda: 30 * 24 * 60     # 2160 passes left -> floor of 3 calls a pass
+        c, st = FakeClient(), {"pools": {}, "alerted": [], "calls": 0}
+        _, calls = loop.one_pass(c, st)
+        self.assertEqual(calls, 3)          # new_pools + 2 trades, no call left for a chart
+        loop._minutes_left_in_month = lambda: 10                 # last pass of the month spends what is left
+        st2 = {"pools": {}, "alerted": [], "calls": 50, "month": loop._now().strftime("%Y-%m"), "month_calls": 50}
+        _, calls = loop.one_pass(FakeClient(), st2)
+        self.assertEqual(calls, 5)          # new_pools + 2 trades + 2 charts
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_existing_state_counts_past_calls_once(self):
+        loop.MONTHLY_BUDGET = 2600
+        st = {"pools": {}, "alerted": [], "calls": 2598}
+        _, calls = loop.one_pass(FakeClient(), st)
+        self.assertEqual(calls, 2)
+        self.assertEqual(st["month_calls"], 2600)
+
+    def test_fresh_chart_is_not_refetched(self):
+        c, st = FakeClient(), {"pools": {}, "alerted": [], "calls": 0}
+        loop.one_pass(c, st)
+        for r in st["pools"].values():
+            r["checked"] = 0                # force trades recheck, charts are still fresh
+        _, calls = loop.one_pass(c, st)
+        self.assertEqual(calls, 3)          # new_pools + 2 trades

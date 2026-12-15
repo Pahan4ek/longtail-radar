@@ -1,7 +1,8 @@
 """24/7 loop: scan new Solana pools, keep a rolling state, write web/data/scan.json, alert on high scores.
 
-Credit budget (Demo key): each pass = SCAN_PAGES new_pools calls + 1 trades call per pool that is due
-+ OHLCV for the top TOP_CHARTS pools. A pool is re-checked at most every RECHECK_MIN and dropped after
+Credit budget (Demo key, 10k calls a month): MONTHLY_CALL_BUDGET is spread evenly over every pass left in
+the month. Each pass = SCAN_PAGES new_pools calls + 1 trades call per due pool + OHLCV for top pools whose
+chart is older than RECHECK_MIN. A pool is re-checked at most every RECHECK_MIN and dropped after
 MAX_AGE_H, so steady state is far below one call per pool per pass.
 """
 import json, os, time, traceback
@@ -21,12 +22,19 @@ RECHECK_MIN = float(os.environ.get("RECHECK_MIN", "60"))
 MAX_AGE_H = float(os.environ.get("MAX_AGE_H", "2"))
 ALERT_SCORE = float(os.environ.get("ALERT_SCORE", "60"))
 TOP_CHARTS = int(os.environ.get("TOP_CHARTS", "3"))
-DAILY_BUDGET = int(os.environ.get("DAILY_CALL_BUDGET", "1000"))  # Demo monthly cap is not in the docs; stay frugal
+# CoinGecko Demo plan: 10k call credits a month (pricing page, Dec 2026). Keep headroom for manual runs.
+MONTHLY_BUDGET = int(os.environ.get("MONTHLY_CALL_BUDGET", "9000"))
 DASHBOARD_URL = os.environ.get("DASHBOARD_URL", "")
 
 
 def _now():
     return datetime.now(timezone.utc)
+
+
+def _minutes_left_in_month():
+    n = _now()
+    nxt = datetime(n.year + (n.month == 12), n.month % 12 + 1, 1, tzinfo=timezone.utc)
+    return max(1, int((nxt - n).total_seconds() // 60))
 
 
 def _age_h(created):
@@ -54,12 +62,22 @@ def save_json(path, obj):
 def one_pass(c, st):
     calls = 0
     now = time.time()
-    today = _now().strftime("%Y-%m-%d")
+    today, month = _now().strftime("%Y-%m-%d"), _now().strftime("%Y-%m")
     if st.get("day") != today:
         st["day"], st["day_calls"] = today, 0
+    if st.get("month") != month:
+        # first run with this field: every call so far was made this month
+        st["month_calls"] = st.get("calls", 0) if "month" not in st else 0
+        st["month"] = month
+    # spread what is left of the monthly budget evenly over the passes left this month,
+    # so the dashboard never goes dark: a few calls every pass instead of a burst and then nothing
+    passes_left = max(1, -(-_minutes_left_in_month() // INTERVAL_MIN))
+    remaining = max(0, MONTHLY_BUDGET - st["month_calls"])
+    pass_cap = min(remaining, max(3, -(-remaining // passes_left)))
+    trades_cap = pass_cap - 1 if pass_cap >= 3 else pass_cap   # keep one call for a price chart
 
-    def budget_left():
-        return st["day_calls"] + calls < DAILY_BUDGET
+    def budget_left(limit=None):
+        return calls < (pass_cap if limit is None else limit)
 
     for p in range(1, PAGES + 1):
         if not budget_left():
@@ -82,7 +100,7 @@ def one_pass(c, st):
     due.sort(key=lambda a: (st["pools"][a]["checked"] > 0, _age_h(st["pools"][a].get("created", ""))))
     for addr in due:
         rec = st["pools"][addr]
-        if not budget_left():
+        if not budget_left(trades_cap):
             break
         try:
             tr = parse_trades(c.trades(addr).get("data", [])); calls += 1
@@ -108,11 +126,14 @@ def one_pass(c, st):
     rows.sort(key=lambda r: -(r["score"] if r["score"] is not None else -1))
     # charts for the top pools
     for rec in rows[:TOP_CHARTS]:
+        if now - rec.get("ohlcv_at", 0) < RECHECK_MIN * 60:
+            continue                                   # chart is fresh enough, save the call
         if not budget_left():
             break
         try:
             o = c.ohlcv(rec["pool"], "minute", aggregate=5, limit=72); calls += 1
             rec["ohlcv"] = o.get("data", {}).get("attributes", {}).get("ohlcv_list", [])
+            rec["ohlcv_at"] = now
         except Exception as e:
             print(f"ohlcv {rec.get('name')}: {type(e).__name__}: {e}", flush=True)
     # alerts
@@ -127,8 +148,10 @@ def one_pass(c, st):
         st["alerted"] = st["alerted"][-500:]
     st["calls"] = st.get("calls", 0) + calls
     st["day_calls"] += calls
+    st["month_calls"] += calls
     out = {"generated_at": _now().isoformat(), "interval_min": INTERVAL_MIN, "alert_score": ALERT_SCORE,
-           "api_calls_total": st["calls"], "api_calls_today": st["day_calls"], "daily_budget": DAILY_BUDGET, "pools": [{k: v for k, v in r.items() if k != "checked"} for r in rows]}
+           "api_calls_total": st["calls"], "api_calls_today": st["day_calls"], "api_calls_month": st["month_calls"],
+           "monthly_budget": MONTHLY_BUDGET, "pools": [{k: v for k, v in r.items() if k not in ("checked", "ohlcv_at")} for r in rows]}
     return out, calls
 
 

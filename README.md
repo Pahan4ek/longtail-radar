@@ -42,7 +42,7 @@ The score is scaled down when a pool has fewer than 20 buyers ("thin data"). Poo
 All code in this repo was written during the hackathon; the first commit is from 13 Dec 2026.
 - CoinGecko on-chain client with rate limiting and retries
 - Early-cohort scoring: early share, same-block bundles, early dump in token amounts, repeat snipers
-- 24/7 scan loop with a daily API call budget
+- 24/7 scan loop that spreads the monthly API call budget evenly, so the dashboard keeps updating all month
 - Web dashboard with filters, early-wallet drill-down and OHLCV sparklines
 - Telegram alerts
 - systemd installer and the live deployment at radar.dyor.guru
@@ -64,7 +64,7 @@ Put a reverse proxy (for example Caddy) in front of port 8090 for a public dashb
 
 Telegram alerts: create a bot with @BotFather, put `TELEGRAM_BOT_TOKEN` in .env, send /start to the bot, run `python3 -m radar.tg` to get your chat id, put it in `TELEGRAM_CHAT_ID` and restart the service.
 
-Settings in .env (defaults): `SCAN_INTERVAL_MIN=20`, `RECHECK_MIN=60`, `MAX_AGE_H=2`, `ALERT_SCORE=60`, `TOP_CHARTS=3`, `DAILY_CALL_BUDGET=1000`. Each new pool is checked once, rechecked at most hourly while it is under 2 hours old, and the loop stops calling the API for the day at the budget.
+Settings in .env (defaults): `SCAN_INTERVAL_MIN=20`, `RECHECK_MIN=60`, `MAX_AGE_H=2`, `ALERT_SCORE=60`, `TOP_CHARTS=3`, `MONTHLY_CALL_BUDGET=9000` (the Demo key allows 10,000 calls a month). Each new pool is checked once and rechecked at most hourly while it is under 2 hours old. The loop divides what is left of the monthly budget by the passes left in the month, so every pass gets a few calls and the dashboard never goes dark. Price charts are refetched only when older than `RECHECK_MIN`.
 
 ## Attribution
 Data provided by CoinGecko (https://www.coingecko.com). The dashboard footer says "Data provided by CoinGecko" and every Telegram alert ends with "Data: CoinGecko".
