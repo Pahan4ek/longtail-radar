@@ -24,6 +24,7 @@ Click a row to see the early wallets, each linked to Solscan:
 CoinGecko on-chain data is the only market data source (Demo key, `x-cg-demo-api-key` header).
 - `GET /onchain/networks/solana/new_pools` (with `include=base_token,quote_token,dex`): the feed of fresh pools, their liquidity and token names.
 - `GET /onchain/networks/solana/pools/{pool}/trades`: up to the last 300 trades of a pool. This gives the first buyers, same-block bundles and how much the early wallets already sold.
+- `GET /onchain/networks/solana/pools/multi/{addresses}`: price, liquidity and volume 1 hour and 24 hours after the score, up to 30 pools per call.
 - `GET /onchain/networks/solana/pools/{pool}/ohlcv/minute`: the price sparkline for the top pools on the dashboard.
 
 ## How Solana is used
@@ -36,7 +37,23 @@ The early cohort is the first 20% of unique buyers (at least 3, at most 30).
 - **Early dump:** share of their tokens the early wallets already sold (up to 20 points).
 - **Repeat snipers:** early wallets that were early on 3+ other new pools (up to 20 points).
 
-The score is scaled down when a pool has fewer than 20 buyers ("thin data"). Pools whose launch is not visible in the last 300 trades are left unscored instead of guessed.
+If the early wallets already sold 90% or more of their tokens, the score is at least 35, so such a launch never shows as "no clear signals".
+
+**No data is not low risk.** A pool with fewer than 20 buyers gets no score, only the facts and "not enough data". Pools whose launch is not visible in the last 300 trades are left unscored too. Until 22 Dec 2026 thin pools were scaled down instead, which made most of them look green.
+
+## Track record
+The first score of every pool is saved with its price, liquidity and rule version, and never edited. The pool is read again twice.
+
+After 1 hour: did the price fall by half or more. This is the check that can tell the risk levels apart.
+
+After 24 hours the pool is counted as dead if any of these holds:
+- price is at most 10% of the price at the score;
+- liquidity is at most 15% of the liquidity at the score (if both are known);
+- less than $50 was traded in the last 6 hours.
+
+Nearly every new pool is dead by then: on 22 Dec 2026, 51 of 54 scored pools older than a day had almost no trading left, with no difference between risk levels. So this number describes the market, not the score.
+
+The dashboard shows both per risk level next to all scored pools. If the levels do not differ after 1 hour, the score does not work, and that will be visible. Percentages appear from 20 pools in a group. Pools that could not be read are counted separately. Old launches are not backfilled. "Dead" is a market outcome, not a scam label.
 
 ## Built during the hackathon (from 1 Dec 2026)
 All code in this repo was written during the hackathon; the first commit is from 13 Dec 2026.
@@ -64,7 +81,7 @@ Put a reverse proxy (for example Caddy) in front of port 8090 for a public dashb
 
 Telegram alerts: create a bot with @BotFather, put `TELEGRAM_BOT_TOKEN` in .env, send /start to the bot, run `python3 -m radar.tg` to get your chat id, put it in `TELEGRAM_CHAT_ID` and restart the service.
 
-Settings in .env (defaults): `SCAN_INTERVAL_MIN=20`, `RECHECK_MIN=60`, `MAX_AGE_H=2`, `HISTORY_H=72`, `MIN_PASS_CALLS=3`, `ALERT_SCORE=60`, `TOP_CHARTS=3`, `MONTHLY_CALL_BUDGET=9000` (the Demo key allows 10,000 calls a month). Each new pool is checked once and rechecked at most hourly while it is under 2 hours old; scored pools stay on the dashboard for `HISTORY_H` hours. The loop divides what is left of the monthly budget by the passes left in the month, so every pass gets a few calls and the dashboard never goes dark. Price charts are refetched only when older than `RECHECK_MIN`.
+Settings in .env (defaults): `SCAN_INTERVAL_MIN=20`, `RECHECK_MIN=60`, `MAX_AGE_H=2`, `HISTORY_H=72`, `MIN_PASS_CALLS=3`, `ALERT_SCORE=60`, `MIN_BUYERS=20`, `TOP_CHARTS=3`, `MONTHLY_CALL_BUDGET=9000` (the Demo key allows 10,000 calls a month). Each new pool is checked once and rechecked at most hourly while it is under 2 hours old; scored pools stay on the dashboard for `HISTORY_H` hours. The loop divides what is left of the monthly budget by the passes left in the month, so every pass gets a few calls and the dashboard never goes dark. Price charts are refetched only when older than `RECHECK_MIN`.
 
 ## Attribution
 Data provided by CoinGecko (https://www.coingecko.com). The dashboard footer says "Data provided by CoinGecko" and every Telegram alert ends with "Data: CoinGecko".

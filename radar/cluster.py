@@ -5,12 +5,15 @@ Demo key gives the last 300 trades within 24h and no holders, so the signal come
 from who bought first, whether they bought in the same blocks, whether they already
 dumped, and whether the same wallets show up early on many launches.
 """
-import math
+import math, os, statistics
 from collections import defaultdict
 from datetime import datetime
 
 TRADES_CAP = 300          # Demo key returns at most this many trades
-MIN_BUYERS_FULL_CONF = 20  # below this, scores are scaled down
+MIN_BUYERS = int(os.environ.get("MIN_BUYERS", "20"))  # below this there is not enough data for a score
+MID_SCORE = 35            # from here a launch is no longer "no clear signals"
+DUMP_FLOOR = 0.9          # early wallets sold this much of their tokens -> at least MID_SCORE
+RULE_VERSION = "v2"       # bump on any change to the score, outcomes are kept per version
 LAUNCH_GAP_MIN = 15        # first seen trade this long after pool creation = launch not visible
 
 
@@ -97,8 +100,21 @@ def pool_metrics(trades, pool_created_at=None):
         "buy_usd": total_buy,
         "sell_usd": sum(t["usd"] for t in sells),
         "launch_visible": launch_visible,
-        "confidence": min(1.0, n_buyers / MIN_BUYERS_FULL_CONF),
+        "last_price_usd": last_price(trades),
     }
+
+
+def last_price(trades, n=5):
+    """Median price of the last few trades, so one odd fill does not set the baseline."""
+    p = [t["usd"] / t["tokens"] for t in trades[-n:] if t["tokens"] > 0 and t["usd"] > 0]
+    return statistics.median(p) if p else None
+
+
+def status(m):
+    """scored | thin (too few buyers) | hidden (launch not in the visible trades)"""
+    if not m["launch_visible"]:
+        return "hidden"
+    return "thin" if m["n_buyers"] < MIN_BUYERS else "scored"
 
 
 class RepeatTracker:
@@ -123,16 +139,20 @@ def _ramp(x, lo, hi):
 
 
 def risk_score(m, repeat_share=0.0):
-    """0..100, higher = more coordinated launch. Scaled down when data is thin.
-    Returns (score, reasons). Pools whose launch isn't visible get score None."""
-    if not m["launch_visible"]:
+    """0..100, higher = more coordinated launch. Returns (score, reasons).
+    Score is None when we cannot judge: launch not visible, or fewer than MIN_BUYERS buyers.
+    Missing data is never turned into a low score."""
+    st = status(m)
+    if st == "hidden":
         return None, ["launch not in the visible trade window, not scored"]
     # first 20% of buyers would hold ~20% of buy volume if buying was spread evenly
     s = 35 * _ramp(m["early_share_of_buy_volume"], 0.3, 0.8)
     s += 25 * _ramp(m["bundled_share_of_early"], 0.0, 0.5)
     s += 20 * _ramp(m["early_dump_ratio"], 0.3, 1.0)
     s += 20 * _ramp(repeat_share, 0.1, 0.4)
-    score = round(s * m["confidence"], 1)
+    if m["early_dump_ratio"] >= DUMP_FLOOR:
+        s = max(s, MID_SCORE)      # the early wallets are out: never "no clear signals"
+    score = round(s, 1) if st == "scored" else None
 
     reasons = []
     if m["early_share_of_buy_volume"] > 0.5:
@@ -144,6 +164,7 @@ def risk_score(m, repeat_share=0.0):
         reasons.append(f"early wallets already sold {m['early_dump_ratio']:.0%} of the tokens they bought")
     if repeat_share > 0.2:
         reasons.append(f"{repeat_share:.0%} of early wallets are repeat snipers")
-    if m["confidence"] < 1:
-        reasons.append(f"thin data: {m['n_buyers']} buyers")
+    if st == "thin":
+        n = m["n_buyers"]
+        reasons.insert(0, f"not enough data: {n} buyer{'s' if n != 1 else ''}, {MIN_BUYERS} needed for a score")
     return score, reasons

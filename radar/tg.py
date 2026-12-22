@@ -18,11 +18,15 @@ def send(text):
                  parse_mode="HTML", disable_web_page_preview="true")
 
 
+def _liq(v):
+    return "unknown" if v is None else f"${float(v):,.0f}"
+
+
 def format_alert(row, dashboard_url=""):
     m = row["metrics"]
     lines = [f"<b>{row['score']:.0f}/100</b> {row['name']}",
              *[f"• {r}" for r in row["reasons"]],
-             f"{m['n_buyers']} buyers, {m['n_trades']} trades, liq ${float(row.get('liq_usd') or 0):,.0f}",
+             f"{m['n_buyers']} buyers, {m['n_trades']} trades, liq {_liq(row.get('liq_usd'))}",
              f"https://www.geckoterminal.com/solana/pools/{row['pool']}"]
     if dashboard_url:
         lines.append(dashboard_url)

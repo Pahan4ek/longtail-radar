@@ -16,11 +16,16 @@ header{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content
 h1{margin:0;font-size:24px;font-weight:750;letter-spacing:-.02em}h1 span{color:var(--acc)}
 .tag{color:var(--mut);font-size:13px;margin-top:2px}
 .meta{color:var(--mut);font-size:12.5px}
-.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px}
 .stat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
 .stat b{display:block;font-size:26px;font-weight:750;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .stat span{color:var(--mut);font-size:12.5px}
-.stat.red b{color:var(--hi)}.stat.amb b{color:var(--mid)}.stat.grn b{color:var(--lo)}
+.stat.red b{color:var(--hi)}.stat.amb b{color:var(--mid)}.stat.grn b{color:var(--lo)}.stat.gry b{color:var(--mut)}
+.track{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:18px}
+.track h2{margin:0 0 2px;font-size:14px;font-weight:650}
+.track p{margin:0;color:var(--mut);font-size:12.5px}
+.track .lv{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:10px}
+.track .lv b{display:block;font-size:18px;font-variant-numeric:tabular-nums}.track .lv span{color:var(--mut);font-size:12.5px}
 .bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
 .bar input[type=text]{flex:0 1 300px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);outline:none}
 .bar input[type=text]:focus{border-color:var(--acc)}
@@ -42,6 +47,7 @@ tr.row.hot td:first-child{box-shadow:inset 3px 0 0 var(--hi)}
 .num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .reasons{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
 .reasons li{background:#2a1b22;color:#ffb4b6;border:1px solid #47262f;border-radius:999px;padding:2px 10px;font-size:12.5px}
+.nodata .reasons li{background:#1b1f2b;color:#b3b9cb;border-color:#2c3244}
 .reasons li.ok{background:#14251d;color:#8fe0b4;border-color:#20402f}
 .name{font-weight:650}.sub{color:var(--mut);font-size:12px}
 a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline}
@@ -51,7 +57,7 @@ a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline}
 footer{margin-top:18px;color:var(--mut);font-size:12.5px;line-height:1.6}
 footer b{color:var(--ink)}
 .empty{padding:48px;text-align:center;color:var(--mut)}
-@media(max-width:760px){.hide-s{display:none}.stats{grid-template-columns:1fr}.wrap{padding:18px}}
+@media(max-width:760px){.hide-s{display:none}.stats,.track .lv{grid-template-columns:1fr 1fr}.wrap{padding:18px}}
 </style>
 </head>
 <body>
@@ -61,13 +67,15 @@ footer b{color:var(--ink)}
   <div class="meta" id="meta">loading…</div>
 </header>
 <div class="stats">
-  <div class="stat"><b id="sScored">–</b><span>launches scored</span></div>
   <div class="stat red"><b id="sHigh">–</b><span>high risk (alert)</span></div>
-  <div class="stat grn"><b id="sLow">–</b><span>look organic</span></div>
+  <div class="stat amb"><b id="sMid">–</b><span>some signals</span></div>
+  <div class="stat grn"><b id="sLow">–</b><span>no clear signals</span></div>
+  <div class="stat gry"><b id="sNone">–</b><span>not enough data, no score</span></div>
 </div>
+<section class="track" id="track" hidden></section>
 <div class="bar">
   <input type="text" id="q" placeholder="Filter by name or address">
-  <label class="tog">Hide unscored <input type="checkbox" id="onlyScored" checked></label>
+  <label class="tog">Hide pools with no score <input type="checkbox" id="onlyScored" checked></label>
   <label class="tog">Only alerts <input type="checkbox" id="onlyHigh"></label>
   <label class="tog">Sort <select id="sort"><option value="new" selected>Newest first</option><option value="risk">Riskiest first</option></select></label>
 </div>
@@ -76,17 +84,17 @@ footer b{color:var(--ink)}
   <tbody id="rows"><tr><td colspan="7" class="empty">loading…</td></tr></tbody>
 </table></main>
 <footer>
-  Risk score 0–100: how much a launch looks coordinated (first buyers' share, same-block buys, early dumping, repeat snipers), scaled down when data is thin. Heuristic, not financial advice.<br>
+  Risk score 0–100: how much a launch looks coordinated (first buyers' share, same-block buys, early dumping, repeat snipers). Pools with too few buyers get no score instead of a low one. No clear signals does not mean safe. Heuristic, not financial advice.<br>
   <b>Data provided by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko</a></b> · onchain pools and trades via the CoinGecko API.
 </footer>
 </div>
 <script>
-let DATA=null, ALERT=60, open=new Set();
+let DATA=null, ALERT=60, MID=35, open=new Set();
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const color=s=>s==null?"na":"";
-const bg=s=>s==null?"#5b6175":s>=ALERT?"var(--hi)":s>=35?"var(--mid)":"var(--lo)";
-const usd=v=>{v=+v||0;return v>=1e6?"$"+(v/1e6).toFixed(1)+"M":v>=1e3?"$"+(v/1e3).toFixed(1)+"k":"$"+v.toFixed(0)};
+const bg=s=>s==null?"#5b6175":s>=ALERT?"var(--hi)":s>=MID?"var(--mid)":"var(--lo)";
+const usd=v=>{if(v==null)return'<span class="sub">unknown</span>';v=+v||0;return v>=1e6?"$"+(v/1e6).toFixed(1)+"M":v>=1e3?"$"+(v/1e3).toFixed(1)+"k":"$"+v.toFixed(0)};
 function age(iso){const m=(Date.now()-Date.parse(iso))/6e4;return m<60?Math.round(m)+"m":(m/60).toFixed(1)+"h"}
 function spark(o){
   if(!o||o.length<2)return'<span class="sub">–</span>';
@@ -103,8 +111,8 @@ function render(){
   rows.sort($("#sort").value==="risk"?(a,b)=>((b.score??-1)-(a.score??-1))||t(b)-t(a):(a,b)=>t(b)-t(a));
   if(!rows.length){$("#rows").innerHTML='<tr><td colspan="7" class="empty">No pools match.</td></tr>';return}
   $("#rows").innerHTML=rows.map(p=>{
-    const m=p.metrics||{};const sc=p.score==null?"n/a":p.score.toFixed(0);
-    let html=`<tr class="row${(p.score??0)>=ALERT?" hot":""}" data-p="${esc(p.pool)}"><td><span class="score ${color(p.score)}" style="--c:${bg(p.score)};--v:${p.score??0}"><i>${sc}</i></span></td>
+    const m=p.metrics||{};const sc=p.score==null?"?":p.score.toFixed(0);
+    let html=`<tr class="row${p.score==null?" nodata":p.score>=ALERT?" hot":""}" data-p="${esc(p.pool)}"><td><span class="score ${color(p.score)}" style="--c:${bg(p.score)};--v:${p.score??0}"><i>${sc}</i></span></td>
       <td><div class="name">${esc(p.name)}</div><div class="sub"><a href="https://www.geckoterminal.com/solana/pools/${esc(p.pool)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">GeckoTerminal</a></div></td>
       <td class="hide-s">${age(p.created)}</td><td class="num hide-s">${usd(p.liq_usd)}</td>
       <td class="num">${m.n_buyers??"–"} / ${m.n_trades??"–"}</td>
@@ -118,12 +126,21 @@ function render(){
   }).join("");
   document.querySelectorAll("tr.row").forEach(tr=>tr.onclick=()=>{const p=tr.dataset.p;open.has(p)?open.delete(p):open.add(p);render()});
 }
+function track(o){
+  const el=$("#track");if(!o){el.hidden=true;return}
+  el.hidden=false;
+  const pct=(k,n)=>n>=o.min_sample?Math.round(100*k/n)+"%":"–";
+  const cell=(t,r)=>`<div><b>${pct(r.halved,r.n_h1)}</b><span>${t}: ${r.halved} of ${r.n_h1} halved in 1 hour</span><br><span>dead after ${o.window_h} hours: ${r.dead} of ${r.n}</span></div>`;
+  const any=o.all.n_h1||o.all.n;
+  el.innerHTML=`<h2>Track record: what happened after the score</h2><p>Every score is saved when it is made, then checked after 1 hour and after ${o.window_h} hours. ${any?`Percentages appear from ${o.min_sample} pools in a group. ${o.unresolved} pools could not be read.`:"No results yet."}</p>`
+    +(any?`<div class="lv">${cell("High risk",o.levels.high)}${cell("Some signals",o.levels.mid)}${cell("No clear signals",o.levels.low)}${cell("All scored",o.all)}</div><p style="margin-top:10px">Dead = price down 90%, liquidity down 85%, or under $50 traded in 6 hours. Most new pools die within a day on every level.</p>`:"");
+}
 async function load(){
   try{
-    const r=await fetch("data/scan.json?"+Date.now());DATA=await r.json();ALERT=DATA.alert_score||60;
+    const r=await fetch("data/scan.json?"+Date.now());DATA=await r.json();ALERT=DATA.alert_score||60;MID=DATA.mid_score||35;
     const sc=DATA.pools.filter(p=>p.score!=null),scored=sc.length;
-    $("#sScored").textContent=scored;$("#sHigh").textContent=sc.filter(p=>p.score>=ALERT).length;$("#sLow").textContent=sc.filter(p=>p.score<35).length;
-    $("#meta").textContent=`${scored} launches scored · updated ${age(DATA.generated_at)} ago · every ${DATA.interval_min} min`;
+    $("#sHigh").textContent=sc.filter(p=>p.score>=ALERT).length;$("#sMid").textContent=sc.filter(p=>p.score>=MID&&p.score<ALERT).length;$("#sLow").textContent=sc.filter(p=>p.score<MID).length;$("#sNone").textContent=DATA.pools.length-scored;track(DATA.outcomes);
+    $("#meta").textContent=`${DATA.pools.length} launches seen, ${scored} scored · updated ${age(DATA.generated_at)} ago · every ${DATA.interval_min} min`;
     render();
   }catch(e){$("#meta").textContent="no data yet"}
 }

@@ -1,7 +1,7 @@
 """One scan pass: new Solana pools -> trades -> cluster metrics -> score. Writes JSON for the dashboard."""
 import json, sys, time
 from .cg_client import CGClient
-from .cluster import parse_trades, pool_metrics, RepeatTracker, risk_score
+from .cluster import parse_trades, pool_metrics, RepeatTracker, risk_score, status
 
 # quote tokens we score: SOL (wrapped), USDC, USDT on Solana
 QUOTES = {
@@ -47,6 +47,7 @@ def scan(pages=2, out="scan.json", client=None):
         rs = tracker.repeat_share(r["metrics"]["early_wallets"])
         r["score"], r["reasons"] = risk_score(r["metrics"], rs)
         r["repeat_share"] = rs
+        r["status"] = status(r["metrics"])
     rows.sort(key=lambda r: -(r["score"] if r["score"] is not None else -1))
     with open(out, "w") as f:
         json.dump({"generated_at": time.time(), "pools": rows}, f, indent=1, default=str)

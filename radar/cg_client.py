@@ -41,6 +41,10 @@ class CGClient:
         return self._get(f"/onchain/networks/{network}/pools/{pool}/trades",
                          {"trade_volume_in_usd_greater_than": min_usd})
 
+    # GET /onchain/networks/{network}/pools/multi/{addresses}  (Demo: up to 30; unknown addresses are left out)
+    def pools_multi(self, pools, network="solana"):
+        return self._get(f"/onchain/networks/{network}/pools/multi/{','.join(pools)}")
+
     # GET /onchain/networks/{network}/pools/{pool}/ohlcv/{timeframe}
     def ohlcv(self, pool, timeframe="minute", aggregate=1, network="solana", limit=300):
         return self._get(f"/onchain/networks/{network}/pools/{pool}/ohlcv/{timeframe}",

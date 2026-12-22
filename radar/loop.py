@@ -8,9 +8,9 @@ MAX_AGE_H, so steady state is far below one call per pool per pass.
 import json, os, time, traceback
 from datetime import datetime, timezone
 from .cg_client import CGClient
-from .cluster import parse_trades, pool_metrics, RepeatTracker, risk_score
+from .cluster import parse_trades, pool_metrics, RepeatTracker, risk_score, status, MID_SCORE, MIN_BUYERS
 from .scan import QUOTES, _rel_addr
-from . import tg
+from . import outcomes, tg
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "web", "data")
@@ -94,6 +94,15 @@ def one_pass(c, st):
                         "liq_usd": a.get("reserve_in_usd"), "fdv_usd": a.get("fdv_usd"),
                         "price_change": a.get("price_change_percentage"), "volume_usd": a.get("volume_usd"),
                         "quote": QUOTES.get(_rel_addr(pool, "quote_token"))})
+    # what happened to the launches scored about 24 hours ago
+    batch = outcomes.due(st, now)
+    if batch and budget_left():
+        calls += 1
+        try:
+            outcomes.resolve(st, batch, c.pools_multi(batch).get("data", []), now)
+        except Exception as e:
+            print(f"outcomes: {type(e).__name__}: {e}", flush=True)
+    outcomes.expire(st, now)
     # keep scored pools as history
     for addr in list(st["pools"]):
         age = _age_h(st["pools"][addr].get("created", ""))
@@ -126,6 +135,9 @@ def one_pass(c, st):
         rs = rt.repeat_share(rec["metrics"]["early_wallets"])
         rec["score"], rec["reasons"] = risk_score(rec["metrics"], rs)
         rec["repeat_share"] = rs
+        rec["status"] = status(rec["metrics"])
+        if rec["checked"] == now:          # only live forecasts, never backfilled
+            outcomes.record(st, rec, now, ALERT_SCORE)
         rows.append(rec)
     rows.sort(key=lambda r: -(r["score"] if r["score"] is not None else -1))
     # charts for the top live pools
@@ -155,6 +167,7 @@ def one_pass(c, st):
     st["day_calls"] += calls
     st["month_calls"] += calls
     out = {"generated_at": _now().isoformat(), "interval_min": INTERVAL_MIN, "alert_score": ALERT_SCORE,
+           "mid_score": MID_SCORE, "min_buyers": MIN_BUYERS, "outcomes": outcomes.summary(st),
            "api_calls_total": st["calls"], "api_calls_today": st["day_calls"], "api_calls_month": st["month_calls"],
            "monthly_budget": MONTHLY_BUDGET, "pools": [{k: v for k, v in r.items() if k not in ("checked", "ohlcv_at")} for r in rows]}
     return out, calls

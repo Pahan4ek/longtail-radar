@@ -1,7 +1,7 @@
 import sys, os, unittest
 from datetime import datetime, timedelta, timezone
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from radar.cluster import parse_trades, pool_metrics, RepeatTracker, risk_score
+from radar.cluster import parse_trades, pool_metrics, RepeatTracker, risk_score, MID_SCORE
 
 T0 = datetime(2026, 12, 13, 10, 0, tzinfo=timezone.utc)
 CREATED = "2026-12-13T10:00:00Z"
@@ -59,12 +59,23 @@ class T(unittest.TestCase):
         extra = [tr("A", "buy", 100, 100, tokens=100), tr("A", "sell", 300, 101, tokens=250)]
         self.assertEqual(pool_metrics(parse_trades(extra), CREATED)["early_dump_ratio"], 1.0)
 
-    def test_thin_data_scaled_down(self):
+    def test_thin_data_gets_no_score(self):
         thin = [tr("A", "buy", 500, 100), tr("B", "buy", 500, 100), tr("C", "buy", 10, 101),
                 tr("A", "sell", 600, 105), tr("B", "sell", 600, 105)]
         s, reasons = score(thin)
-        self.assertLess(s, 25)
-        self.assertTrue(any("thin data" in r for r in reasons))
+        self.assertIsNone(s)                                   # no data is not low risk
+        self.assertIn("not enough data: 3 buyers", reasons[0])
+        self.assertTrue(any("already sold" in r for r in reasons))   # the facts stay visible
+
+    def test_full_early_dump_is_never_low(self):
+        # like SOLC on 22 Dec 2026: evenly spread buys, but the early wallets sold everything
+        items = organic() + [tr(f"W{i}", "sell", 60, 145 + i, tokens=50 + i) for i in range(6)]
+        s, _ = score(items)
+        self.assertGreaterEqual(s, MID_SCORE)
+
+    def test_last_price_ignores_one_odd_fill(self):
+        t = [tr(f"W{i}", "buy", 10, 100 + i, tokens=1000) for i in range(6)] + [tr("Z", "buy", 10, 120, tokens=1)]
+        self.assertAlmostEqual(pool_metrics(parse_trades(t), CREATED)["last_price_usd"], 0.01)
 
     def test_capped_window_not_scored(self):
         many = [tr(f"W{i}", "buy", 10, 100 + i) for i in range(300)]
