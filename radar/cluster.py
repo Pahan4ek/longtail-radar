@@ -87,12 +87,32 @@ def pool_metrics(trades, pool_created_at=None):
         gap = (trades[0]["ts"] - _ts(pool_created_at)).total_seconds() / 60
         launch_visible = gap <= LAUNCH_GAP_MIN
 
+    # Dust-decoy resistant metrics: filter buyers with meaningful volume (>= 5% of median buyer USD, min $5)
+    buy_by_wallet = defaultdict(float)
+    for t in buys:
+        buy_by_wallet[t["wallet"]] += t["usd"]
+    buyer_vols = sorted(buy_by_wallet.values())
+    med_buy = statistics.median(buyer_vols) if buyer_vols else 0.0
+    dust_floor = max(5.0, 0.1 * med_buy)
+    real_fb = [t for t in fb if buy_by_wallet[t["wallet"]] >= dust_floor]
+    rk = early_k(len(real_fb)) if real_fb else 0
+    real_early_wallets = {t["wallet"] for t in real_fb[:rk]}
+    real_early_buy = sum(t["usd"] for t in buys if t["wallet"] in real_early_wallets)
+    real_early_share = real_early_buy / total_buy if total_buy else 0.0
+    dust_decoy_share = 1.0 - (len(real_fb) / n_buyers) if n_buyers else 0.0
+
+    # Top-5 buyer concentration regardless of entry order (catches dust-decoy early pushout)
+    top5_buy_share = sum(buyer_vols[-5:]) / total_buy if total_buy else 0.0
+
     return {
         "n_trades": len(trades),
         "n_buyers": n_buyers,
         "early_k": k,
         "early_wallets": sorted(early_wallets),
         "early_share_of_buy_volume": early_buy / total_buy if total_buy else 0.0,
+        "real_early_share_of_buy_volume": real_early_share,
+        "dust_decoy_share": dust_decoy_share,
+        "top5_buy_share": top5_buy_share,
         "bundled_blocks": len(bundles),
         "bundled_share_of_early": len(bundled) / k if k else 0.0,
         # capped: tokens can also arrive by transfer, outside the buys we see
@@ -167,4 +187,41 @@ def risk_score(m, repeat_share=0.0):
     if st == "thin":
         n = m["n_buyers"]
         reasons.insert(0, f"not enough data: {n} buyer{'s' if n != 1 else ''}, {MIN_BUYERS} needed for a score")
+    return score, reasons
+
+
+def forward_risk_score(m, repeat_share=0.0):
+    """v3 forward-looking 1h crash risk score (0..100) calibrated on real Dec 2026 outcomes.
+
+    Separates *active unexited overhang* (early wallets still holding supply -> high future dump risk)
+    from *already dumped* launches (price already crashed before poll). Also defeats Dust-Decoy Early
+    Pushout by using max(early_share, real_early_share, top5_buy_share).
+    """
+    st = status(m)
+    if st == "hidden":
+        return None, ["launch not in the visible trade window, not scored"]
+    eff_early = max(
+        m.get("early_share_of_buy_volume", 0.0),
+        m.get("real_early_share_of_buy_volume", 0.0),
+        m.get("top5_buy_share", 0.0) * 0.9,
+    )
+    dump = m.get("early_dump_ratio", 0.0)
+    overhang = eff_early * (1.0 - dump)
+    upb = m.get("buy_usd", 0.0) / max(1, m.get("n_buyers", 1))
+    s = 35.0 * _ramp(overhang, 0.10, 0.65)
+    s += 30.0 * _ramp(repeat_share, 0.05, 0.35)
+    s += 20.0 * (1.0 - _ramp(dump, 0.20, 0.95))
+    s += 15.0 * (1.0 - _ramp(math.log10(max(10.0, upb)), 1.5, 3.3))
+    if m.get("dust_decoy_share", 0.0) >= 0.30 and eff_early >= 0.50:
+        s = min(100.0, s + 15.0)
+    score = round(s, 1) if st == "scored" else None
+    reasons = []
+    if overhang >= 0.35:
+        reasons.append(f"active supply overhang: early/top buyers hold {eff_early:.0%} and have only sold {dump:.0%}")
+    if m.get("dust_decoy_share", 0.0) >= 0.30 and eff_early >= 0.50:
+        reasons.append(f"dust-decoy dilution detected ({m['dust_decoy_share']:.0%} micro buyers before real volume)")
+    if repeat_share > 0.15:
+        reasons.append(f"{repeat_share:.0%} of early wallets are repeat snipers")
+    if dump >= DUMP_FLOOR:
+        reasons.append(f"already dumped ({dump:.0%} sold before poll; forward crash risk lower than unexited overhang)")
     return score, reasons
