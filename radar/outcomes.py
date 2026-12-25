@@ -45,7 +45,7 @@ def record(st, rec, now, alert):
         return
     fc[rec["pool"]] = {"name": rec["name"], "at": now, "score": rec["score"], "level": level(rec["score"], alert),
                        "price": rec["metrics"].get("last_price_usd"), "liq": _f(rec.get("liq_usd")),
-                       "rule": RULE_VERSION}
+                       "rule": RULE_VERSION, "v3": rec.get("v3")}
 
 
 def _hours(f, now):

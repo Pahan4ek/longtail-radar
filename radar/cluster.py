@@ -87,7 +87,7 @@ def pool_metrics(trades, pool_created_at=None):
         gap = (trades[0]["ts"] - _ts(pool_created_at)).total_seconds() / 60
         launch_visible = gap <= LAUNCH_GAP_MIN
 
-    # Dust-decoy resistant metrics: filter buyers with meaningful volume (>= 5% of median buyer USD, min $5)
+    # Dust-decoy resistant metrics: filter buyers with meaningful volume (10% of the median buyer, at least $5)
     buy_by_wallet = defaultdict(float)
     for t in buys:
         buy_by_wallet[t["wallet"]] += t["usd"]
@@ -191,7 +191,10 @@ def risk_score(m, repeat_share=0.0):
 
 
 def forward_risk_score(m, repeat_share=0.0):
-    """v3 forward-looking 1h crash risk score (0..100) calibrated on real Dec 2026 outcomes.
+    """v3 candidate, 0..100: risk that the price halves within an hour. Runs in the shadow, never shown.
+
+    The weights were tuned on the same ~85 forecasts they were measured on, so that result proves little.
+    radar/compare.py judges it on forecasts recorded afterwards.
 
     Separates *active unexited overhang* (early wallets still holding supply -> high future dump risk)
     from *already dumped* launches (price already crashed before poll). Also defeats Dust-Decoy Early

@@ -1,6 +1,6 @@
 import unittest
 from datetime import datetime, timedelta, timezone
-from radar import cluster
+from radar import cluster, compare, outcomes
 
 
 class AdversarialLabTests(unittest.TestCase):
@@ -35,6 +35,22 @@ class AdversarialLabTests(unittest.TestCase):
         s_hold, _ = cluster.forward_risk_score(m_hold, repeat_share=0.3)
         s_dump, _ = cluster.forward_risk_score(m_dump, repeat_share=0.3)
         self.assertGreater(s_hold, s_dump + 25.0)
+
+    def test_shadow_score_is_frozen_with_the_forecast(self):
+        st, rec = {}, {"pool": "p", "name": "n", "score": 40.0, "v3": 70.0, "metrics": {}}
+        outcomes.record(st, rec, 0, 60)
+        outcomes.record(st, {**rec, "v3": 1.0}, 1, 60)
+        self.assertEqual(st["forecasts"]["p"]["v3"], 70.0)
+        self.assertNotIn("v3", outcomes.summary(st))
+
+    def test_compare_ignores_old_forecasts_and_small_samples(self):
+        f = lambda v2, v3, ch: {"score": v2, "v3": v3, "h1": {"change": ch}}
+        old = {"score": 50, "h1": {"change": -0.9}}
+        self.assertEqual(compare.compare({"forecasts": {"a": old, "b": f(1, 2, -0.9)}})["n"], 1)
+        fc = {str(i): f(i % 7, (90 if i % 3 == 0 else 10) + i % 5, -0.9 if i % 3 == 0 else 0.1) for i in range(180)}
+        r = compare.compare({"forecasts": fc}, rounds=100)
+        self.assertEqual((r["v3"], r["verdict"]), (1.0, "v3 is better"))
+        self.assertEqual(compare.compare({"forecasts": dict(list(fc.items())[:50])})["verdict"], "too early")
 
 
 if __name__ == "__main__":

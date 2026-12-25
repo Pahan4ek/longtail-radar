@@ -8,7 +8,7 @@ MAX_AGE_H, so steady state is far below one call per pool per pass.
 import json, os, time, traceback
 from datetime import datetime, timezone
 from .cg_client import CGClient
-from .cluster import parse_trades, pool_metrics, RepeatTracker, risk_score, status, MID_SCORE, MIN_BUYERS
+from .cluster import parse_trades, pool_metrics, RepeatTracker, risk_score, forward_risk_score, status, MID_SCORE, MIN_BUYERS
 from .scan import QUOTES, _rel_addr
 from . import outcomes, tg
 
@@ -135,6 +135,7 @@ def one_pass(c, st):
         rs = rt.repeat_share(rec["metrics"]["early_wallets"])
         rec["score"], rec["reasons"] = risk_score(rec["metrics"], rs)
         rec["repeat_share"] = rs
+        rec["v3"] = forward_risk_score(rec["metrics"], rs)[0]   # shadow score: frozen with the forecast, not published
         rec["status"] = status(rec["metrics"])
         if rec["checked"] == now:          # only live forecasts, never backfilled
             outcomes.record(st, rec, now, ALERT_SCORE)
@@ -169,7 +170,7 @@ def one_pass(c, st):
     out = {"generated_at": _now().isoformat(), "interval_min": INTERVAL_MIN, "alert_score": ALERT_SCORE,
            "mid_score": MID_SCORE, "min_buyers": MIN_BUYERS, "outcomes": outcomes.summary(st),
            "api_calls_total": st["calls"], "api_calls_today": st["day_calls"], "api_calls_month": st["month_calls"],
-           "monthly_budget": MONTHLY_BUDGET, "pools": [{k: v for k, v in r.items() if k not in ("checked", "ohlcv_at")} for r in rows]}
+           "monthly_budget": MONTHLY_BUDGET, "pools": [{k: v for k, v in r.items() if k not in ("checked", "ohlcv_at", "v3")} for r in rows]}
     return out, calls
 
 
